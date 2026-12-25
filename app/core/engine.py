@@ -5,13 +5,14 @@ from datetime import datetime
 from typing import Any
 
 from ..textutil import sanitize_text
-from . import bazi, liuyao, meihua, xingming
+from . import bazi, hepan, liuyao, meihua, xingming
 
 TECHNIQUE_LABELS = {
     "bazi": "八字命盘",
     "meihua": "梅花易数",
     "liuyao": "六爻问卦",
     "xingming": "姓名五格",
+    "hepan": "双人合盘",
 }
 
 
@@ -24,6 +25,8 @@ def calculate(technique: str, payload: dict[str, Any]) -> dict[str, Any]:
         return liuyao.calculate(payload)
     if technique == "xingming":
         return xingming.calculate(payload)
+    if technique == "hepan":
+        return hepan.calculate(payload)
     raise ValueError(f"暂不支持该推演方式：{technique}")
 
 
@@ -32,6 +35,8 @@ def reading_title(technique: str, payload: dict[str, Any], result: dict[str, Any
         return f"{result.get('name', '命主')}的八字命盘"
     if technique == "xingming":
         return f"{result.get('name', '')}的姓名五格"
+    if technique == "hepan":
+        return result.get("title") or "双人合盘"
     question = (result.get("question") or "").strip()
     if len(question) > 18:
         question = question[:18] + "…"
@@ -112,11 +117,172 @@ def result_context(result: dict[str, Any]) -> str:
             f"三才 {result['sancai']['elements']} {result['sancai']['relations']} {result['sancai']['level']}",
             f"综合 {result['fortune']}",
         ])
+    if tech == "hepan":
+        persons = result.get("persons", {})
+        pa = persons.get("a", {})
+        pb = persons.get("b", {})
+        dims = "；".join(
+            f"{d.get('title')} {d.get('score')}分 权重{d.get('weight')}%"
+            for d in result.get("dimensions", [])
+        )
+        def person_line(person: dict[str, Any]) -> str:
+            pillars = " ".join(p.get("gz", "") for p in person.get("pillars", []))
+            fav = person.get("favorable", {})
+            return (
+                f"{person.get('name')} {person.get('gender')} 出生{person.get('birth_text')} 四柱{pillars} "
+                f"日主{person.get('day_master', {}).get('stem', '')}{person.get('day_master', {}).get('element', '')} "
+                f"{person.get('strength', {}).get('level', '')} "
+                f"喜用{'、'.join(fav.get('elements') or [])} 调候{'、'.join(fav.get('tiaohou_stems') or [])} "
+                f"忌{'、'.join(fav.get('avoid') or [])}"
+            )
+        rel = result.get("relations", {})
+        rel_items = sorted(rel.get("items", []), key=lambda it: abs(float(it.get("weight") or 0)), reverse=True)
+        items = "；".join(it.get("detail", "") for it in rel_items[:8])
+        palace = result.get("palace", {})
+        fortune = result.get("fortune", {})
+        return "\n".join([
+            f"合盘类型 {result.get('relation_type')} 综合得分 {result.get('score')} 等级 {result.get('level')}",
+            f"甲主 {person_line(pa)}",
+            f"乙主 {person_line(pb)}",
+            f"分项 {dims}",
+            f"五行互补 {result.get('wuxing', {}).get('summary', '')}",
+            f"日主十神 甲视乙为{rel.get('day_master_relation', {}).get('a_sees_b', '')} 乙视甲为{rel.get('day_master_relation', {}).get('b_sees_a', '')} 日干{rel.get('day_stem', {}).get('detail', '')} 日支{rel.get('day_branch', {}).get('detail', '')}",
+            f"四柱关系 {items}",
+            f"{palace.get('title', '日支宫位')} {palace.get('summary', '')}",
+            f"大运流年 {fortune.get('summary', '')}",
+            f"要点 {'；'.join(result.get('highlights') or [])}",
+            f"留意 {'；'.join(result.get('cautions') or [])}",
+        ])
     return ""
 
 
 def full_formula_text(result: dict[str, Any]) -> str:
     return sanitize_text(_fmt_sections(result.get("sections", [])))
+
+
+def build_resource_context(resources: dict[str, Any]) -> str:
+    """把命例档案、推演记录与典籍阁检索结果整理为对话可用的资料上下文。"""
+    parts: list[str] = []
+    books = resources.get("books") or []
+    if books:
+        parts.append("典籍阁可查书目：" + "、".join(books))
+
+    profiles = resources.get("profiles") or []
+    if profiles:
+        lines = []
+        for p in profiles[:20]:
+            note = f" 备注{sanitize_text(p['notes'])[:80]}" if p.get("notes") else ""
+            lines.append(
+                f"档案{p['id']} 姓名{p.get('name', '')} 性别{p.get('gender', '')} "
+                f"出生{p.get('birth_datetime', '')} 城市{p.get('city') or '未填'} "
+                f"摘要{sanitize_text(p.get('bazi_summary') or '')[:120]}{note}"
+            )
+        parts.append("命例档案目录，可据此识别用户提到的档案：\n" + "\n".join(lines))
+
+    focus = resources.get("focus_profile")
+    focus_ctx = resources.get("focus_bazi_context") or ""
+    if focus and focus_ctx and not resources.get("focus_bazi_is_session"):
+        parts.append(
+            f"用户提到的档案 {focus.get('name', '')} 的完整命盘资料：\n{focus_ctx[:2200]}"
+        )
+
+    readings = resources.get("readings") or []
+    if readings:
+        lines = []
+        for r in readings[:20]:
+            lines.append(
+                f"记录{r['id']} 类型{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))} "
+                f"标题{sanitize_text(r.get('title') or '')} 关联档案{r.get('profile_id') or '无'} "
+                f"摘要{sanitize_text(r.get('summary') or '')[:140]} 时间{r.get('created_at', '')}"
+            )
+        parts.append("推演记录目录，可据此定位用户提到的历史记录：\n" + "\n".join(lines))
+
+    for r in resources.get("focus_readings") or []:
+        ctx = r.get("context") or ""
+        parts.append(
+            f"已调取推演记录 {r['id']}，类型{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
+            f"标题{sanitize_text(r.get('title') or '')}，时间{r.get('created_at', '')}：\n{ctx[:1800]}"
+        )
+
+    hits = resources.get("library_hits") or []
+    if hits:
+        lines = []
+        for h in hits:
+            lines.append(f"《{h.get('book', '')}》{h.get('title', '')}：{h.get('snippet', '')}")
+        parts.append("典籍阁检索到的相关原文，可据此引用并标明书名：\n" + "\n".join(lines))
+
+    return "\n\n".join(parts)
+
+
+def resource_reply(question: str, resources: dict[str, Any], profile: dict[str, Any] | None, technique: str) -> str | None:
+    """本地推演模式下，根据问题从档案、记录、典籍三类资料中直接调取回答。"""
+    q = (question or "").strip()
+    profile_intent = any(k in q for k in ("档案", "命例", "命主资料", "我的资料", "我是谁", "有哪些人"))
+    reading_intent = any(k in q for k in ("记录", "上次", "之前", "算过", "推演结果", "卦例", "那次", "最近算", "我的卦"))
+    library_intent = any(k in q for k in ("典籍", "古籍", "原文", "书中", "查书", "穷通宝鉴", "滴天髓", "三命通会", "千里命稿", "皇极经世"))
+    if not (profile_intent or reading_intent or library_intent):
+        return None
+
+    blocks: list[str] = []
+    if profile_intent:
+        profiles = resources.get("profiles") or []
+        if profiles:
+            lines = ["以下为命例档案中查到的资料："]
+            for p in profiles[:10]:
+                lines.append(
+                    f"档案{p['id']}，{p.get('name', '')}，{p.get('gender', '')}，"
+                    f"出生{p.get('birth_datetime', '')}，城市{p.get('city') or '未填'}，"
+                    f"{p.get('bazi_summary') or ''}"
+                )
+            focus = resources.get("focus_profile")
+            if focus and resources.get("focus_bazi_context"):
+                lines.append(f"{focus.get('name', '')}的完整命盘：\n{resources['focus_bazi_context'][:1200]}")
+            blocks.append("\n".join(lines))
+        else:
+            blocks.append("命例档案中还没有记录，可以先在命例档案页建立档案。")
+
+    if reading_intent:
+        focus_readings = resources.get("focus_readings") or []
+        if focus_readings:
+            lines = ["以下为从推演记录中调取的资料："]
+            for r in focus_readings[:2]:
+                lines.append(
+                    f"记录{r['id']}，{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
+                    f"{r.get('title', '')}。\n{r.get('context', '')[:1200]}"
+                )
+            blocks.append("\n".join(lines))
+        else:
+            readings = resources.get("readings") or []
+            if readings:
+                lines = ["推演记录目录如下："]
+                for r in readings[:10]:
+                    lines.append(
+                        f"记录{r['id']}，{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
+                        f"{r.get('title', '')}，{r.get('created_at', '')}"
+                    )
+                blocks.append("\n".join(lines))
+            else:
+                blocks.append("目前还没有推演记录，可以先在推演台完成一次排盘或起卦。")
+
+    if library_intent:
+        hits = resources.get("library_hits") or []
+        if any(k in q for k in ("哪些书", "有什么书", "书目", "典籍目录", "书单")):
+            books = resources.get("books") or []
+            if books:
+                blocks.append("典籍阁现藏典籍如下：" + "、".join(books))
+            else:
+                blocks.append("典籍阁暂未加载到典籍文本。")
+        elif hits:
+            lines = ["以下为典籍阁检索到的相关原文："]
+            for h in hits[:4]:
+                lines.append(f"《{h.get('book', '')}》{h.get('title', '')}：{h.get('snippet', '')}")
+            blocks.append("\n".join(lines))
+        else:
+            blocks.append("典籍阁中未检索到与问题直接相关的段落，可以换一个关键词再试，或在典籍阁页面按书名检索。")
+
+    if not blocks:
+        return None
+    return sanitize_text("\n\n".join(blocks))
 
 
 # ---------- 无 API 时的本地对话推演 ----------
@@ -226,6 +392,11 @@ def offline_reply(question: str, profile: dict[str, Any] | None, technique: str)
     q = (question or "").strip()
     if technique == "bazi":
         return _bazi_offline_answer(profile, q)
+    if technique == "hepan":
+        return sanitize_text(
+            "合盘分析需要同时读取两位命主档案。请前往快速推演，选择合盘分析，分别选定甲主与乙主后即可生成本地公式合盘。"
+            "若已配置大模型接口，也可以在合盘结果页点击请玄枢解读，获得更细腻的相处建议。"
+        )
     if technique == "meihua":
         nums = [int(x) for x in re.findall(r"\d+", q)][:3]
         payload: dict[str, Any] = {"question": q, "method": "numbers" if len(nums) >= 2 else "time"}

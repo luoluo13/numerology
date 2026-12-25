@@ -152,7 +152,19 @@ def _extract_tiaohou_stems(paragraphs: list[str], day_stem: str | None = None) -
     """
     raw = "".join(paragraphs)
     normalized = re.sub(r"([甲乙丙丁戊己庚辛壬癸])[木火土金水]", r"\1", raw)
-    clauses = [c.strip() for c in re.split(r"[，。；：！？、\n]", normalized) if c.strip()]
+    use_words = ("为用", "为君", "为臣", "为尊", "为要", "取用", "先用", "次用", "须用", "宜用", "专用", "端用")
+    clauses: list[str] = []
+    for sentence in re.split(r"[。！？\n]", normalized):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        if any(w in sentence for w in ("化木", "化气", "化合", "从化", "化格", "制之", "制伏", "制化", "克之")):
+            continue
+        if re.search(r"化[甲乙丙丁戊己庚辛壬癸]", sentence):
+            continue
+        if re.search(r"有[甲乙丙丁戊己庚辛壬癸]{1,4}(?:出|透)", sentence) and not any(w in sentence for w in use_words):
+            continue
+        clauses.extend(c.strip() for c in re.split(r"[，；：、]", sentence) if c.strip())
     neg_words = (
         "不用", "不宜", "不可专用", "不可用", "切忌", "忌见", "忌", "勿用",
         "不见", "恐", "防", "为病", "为忌", "力微", "力薄", "困", "晦", "埋", "浊", "伤",
@@ -164,6 +176,7 @@ def _extract_tiaohou_stems(paragraphs: list[str], day_stem: str | None = None) -
     no_appear_re = re.compile(r"无([甲乙丙丁戊己庚辛壬癸]{1,4})(?:出|透|藏)")
     patterns = [
         (r"以([甲乙丙丁戊己庚辛壬癸]{1,4})为[君臣佐使主]", 4),
+        (r"(?:专用|端用|专取|端取)([甲乙丙丁戊己庚辛壬癸]{1,4})", 4),
         (r"非([甲乙丙丁戊己庚辛壬癸]{1,4})(?:不|莫|难)", 4),
         (r"无([甲乙丙丁戊己庚辛壬癸]{1,4})(?:不|莫|难)", 4),
         (r"先([甲乙丙丁戊己庚辛壬癸]{1,4})後", 4),
@@ -180,6 +193,8 @@ def _extract_tiaohou_stems(paragraphs: list[str], day_stem: str | None = None) -
     order: dict[str, int] = {}
     for idx, clause in enumerate(clauses):
         if "虽取" in clause and idx + 1 < len(clauses) and "不可" in clauses[idx + 1]:
+            continue
+        if "格" in clause and "用神" not in clause:
             continue
         implied = implied_re.search(clause)
         if implied:
@@ -215,7 +230,7 @@ TRIAD_GROUPS = [
 ]
 SIX_HARMONY = [
     ("子", "丑", "土"), ("寅", "亥", "木"), ("卯", "戌", "火"),
-    ("辰", "酉", "金"), ("巳", "申", "水"), ("午", "未", "火"),
+    ("辰", "酉", "金"), ("巳", "申", "水"), ("午", "未", "土"),
 ]
 
 
@@ -224,9 +239,15 @@ def _combo_bonus(branches: list[str], support_els: list[str]) -> tuple[int, list
     points = 0
     notes: list[str] = []
     branch_set = set(branches)
+    wang_branches = {"子", "午", "卯", "酉"}
     for group, el in TRIAD_GROUPS:
         present = group & branch_set
-        if len(present) >= 2 and el in support_els:
+        if el not in support_els:
+            continue
+        if len(present) == 3:
+            points += 7
+            notes.append("地支" + "、".join(sorted(present)) + f"三合{el}局")
+        elif len(present) == 2 and present & wang_branches:
             points += 5
             notes.append("地支" + "、".join(sorted(present)) + f"半合{el}局")
     for a, b, el in SIX_HARMONY:

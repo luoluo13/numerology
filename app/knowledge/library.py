@@ -26,12 +26,18 @@ def load_books() -> dict[str, str]:
     return books
 
 
+_FOUR_STEMS_RE = re.compile(r"^[甲乙丙丁戊己庚辛壬癸]{4}$")
+_FOUR_BRANCHES_RE = re.compile(r"^[子丑寅卯辰巳午未申酉戌亥]{4}$")
+
+
 def _is_heading(line: str) -> bool:
     if not line or len(line) > 18:
         return False
     if line[-1] in _PUNCT_END:
         return False
     if line.startswith(("〈", "（", "(", "http", "原文", "阐微", "录文")):
+        return False
+    if "时日月年" in line or _FOUR_STEMS_RE.match(line) or _FOUR_BRANCHES_RE.match(line):
         return False
     return True
 
@@ -67,10 +73,18 @@ def _chunks() -> list[dict[str, str]]:
             buf = []
             buf_len = 0
 
+        skip_table = False
         for raw in text.splitlines():
             line = raw.strip()
             if not line:
                 continue
+            if "时日月年" in line:
+                skip_table = True
+                continue
+            if skip_table:
+                if _FOUR_STEMS_RE.match(line) or _FOUR_BRANCHES_RE.match(line):
+                    continue
+                skip_table = False
             if _is_heading(line) and buf_len > 0:
                 # 若当前缓冲已经很长，或者该短行明显是新标题，则开新段
                 if buf_len > 120 or len(line) <= 14:
@@ -111,16 +125,29 @@ def search(query: str, book: str | None = None, limit: int = 30) -> list[dict[st
         if book and book != "全部" and chunk["book"] != book:
             continue
         content = chunk["content"]
+        title = chunk["title"]
         pos = content.find(query)
         if pos < 0:
+            if query in title:
+                snippet = f"{title}：{content[:180]}" + ("…" if len(content) > 180 else "")
+                results.append({
+                    "id": idx,
+                    "book": chunk["book"],
+                    "title": title,
+                    "snippet": snippet,
+                    "position": 0,
+                })
+                if len(results) >= limit:
+                    break
             continue
+        # 内容命中时保留上下文片段
         start = max(0, pos - 70)
         end = min(len(content), pos + len(query) + 110)
         snippet = ("…" if start > 0 else "") + content[start:end] + ("…" if end < len(content) else "")
         results.append({
             "id": idx,
             "book": chunk["book"],
-            "title": chunk["title"],
+            "title": title,
             "snippet": snippet,
             "position": pos,
         })
@@ -140,10 +167,18 @@ def _qiongtong_entries() -> dict[str, list[str]]:
     text = load_books().get("穷通宝鉴", "")
     entries: dict[str, list[str]] = {}
     current = ""
+    skip_table = False
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line == "穷通宝鉴":
             continue
+        if "时日月年" in line:
+            skip_table = True
+            continue
+        if skip_table:
+            if _FOUR_STEMS_RE.match(line) or _FOUR_BRANCHES_RE.match(line):
+                continue
+            skip_table = False
         if _HEADING_RE.match(line):
             current = _HEADING_RE.sub(lambda m: m.group(0).rstrip("：:"), line)
             entries.setdefault(current, [])
@@ -174,7 +209,7 @@ def _shared_month_paragraphs(paras: list[str], month_name: str) -> list[str]:
         if month_name not in months:
             continue
         for idx, para in enumerate(paras):
-            if label not in para:
+            if label not in para or "时日月年" in para:
                 continue
             result.append(para)
             if len(para) <= 14 or para.rstrip().endswith(("：", ":")):

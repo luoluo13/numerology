@@ -99,7 +99,8 @@ HEXAGRAM_TEXT = {
 def _judge_level(text: str) -> tuple[str, int]:
     score = 0
     rest = text
-    # 先识别否定词并移除，避免 不利、无攸利 中的 利 被重复算作吉
+    # 先识别否定词并移除，避免 不利、无攸利 中的 利 被重复算作吉；悔亡、无悔不作凶悔论
+    rest = rest.replace("悔亡", "").replace("无悔", "")
     for kw, val in (("无攸利", -2), ("不利", -2), ("征凶", -2), ("终凶", -2), ("凶", -2), ("厉", -1), ("悔", -1), ("吝", -1)):
         if kw in rest:
             score += val
@@ -107,6 +108,7 @@ def _judge_level(text: str) -> tuple[str, int]:
     for kw, val in (("元亨", 2), ("大吉", 2), ("吉", 1), ("亨", 1), ("无咎", 1), ("利", 1)):
         if kw in rest:
             score += val
+            rest = rest.replace(kw, "")
     if score >= 4:
         level = "大吉"
     elif score >= 2:

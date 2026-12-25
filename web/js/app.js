@@ -23,7 +23,7 @@ const state = {
   library: { books: [], book: "全部", query: "", results: null, loading: false },
   chat: { currentId: null, messages: [], technique: "bazi", profileId: null, sending: false },
   liuyao: { coins: [], sums: [], busy: false },
-  lastInputs: { bazi: null, meihua: null, liuyao: null, xingming: null },
+  lastInputs: { bazi: null, meihua: null, liuyao: null, xingming: null, hepan: null },
 };
 
 const ROUTE_META = {
@@ -157,7 +157,12 @@ function onRoute() {
     state.chat.currentId = null;
     state.chat.messages = [];
   }
-  if (state.route !== "workspace") state.pendingProfileId = null;
+  if (state.route !== "workspace") {
+    state.pendingProfileId = null;
+    state.currentReading = null;
+  } else if (state.currentReading && state.currentReading.technique !== state.technique) {
+    state.currentReading = null;
+  }
   updateShell();
   renderRoute();
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -248,7 +253,7 @@ function renderHome(view) {
     <div class="section-head">
       <div>
         <h2>选择推演法门</h2>
-        <p>四种传统术数，各有门径，随事而择</p>
+        <p>五种传统术数，各有门径，随事而择</p>
       </div>
     </div>
     <div class="tech-grid">
@@ -367,11 +372,19 @@ function renderWorkspaceResult() {
   } else {
     const tech = state.technique;
     const meta = TECH_META[tech];
+    const emptySeal = { bazi: "命", meihua: "易", liuyao: "卦", xingming: "名", hepan: "合" }[tech] || "玄";
+    const emptyDesc = {
+      bazi: "填写出生信息或从命例档案导入，排定四柱，观五行旺衰与调候喜用。",
+      meihua: "写下所问之事，以数字或时间起卦，分明体用互变。",
+      liuyao: "静心默念所问之事，投掷三枚铜钱六次，成卦后以纳甲六亲断之。",
+      xingming: "输入姓名，依康熙笔画定五格，合三才五行与八十一数理。",
+      hepan: "从命例档案任选两位命主，合参五行互补、日主十神、四柱合冲、日支宫位与运势节奏。",
+    }[tech] || "";
     panel.innerHTML = `
       <div class="paper-card empty" style="padding:64px 24px">
-        <div class="empty-seal">${tech === "bazi" ? "命" : tech === "meihua" ? "易" : tech === "liuyao" ? "卦" : "名"}</div>
+        <div class="empty-seal">${emptySeal}</div>
         <h3>${escapeHtml(meta.name)}</h3>
-        <p>${tech === "bazi" ? "填写出生信息或从命例档案导入，排定四柱，观五行旺衰与调候喜用。" : tech === "meihua" ? "写下所问之事，以数字或时间起卦，分明体用互变。" : tech === "liuyao" ? "静心默念所问之事，投掷三枚铜钱六次，成卦后以纳甲六亲断之。" : "输入姓名，依康熙笔画定五格，合三才五行与八十一数理。"}</p>
+        <p>${emptyDesc}</p>
       </div>`;
   }
 }
@@ -387,6 +400,7 @@ function renderForm() {
   if (tech === "bazi") renderBaziForm(box);
   else if (tech === "meihua") renderMeihuaForm(box);
   else if (tech === "liuyao") renderLiuyaoForm(box);
+  else if (tech === "hepan") renderHepanForm(box);
   else renderXingmingForm(box);
 }
 
@@ -606,6 +620,49 @@ function renderLiuyaoForm(box) {
   });
 }
 
+function renderHepanForm(box) {
+  const last = state.lastInputs.hepan || {};
+  const relations = ["情侣", "婚姻", "合作", "亲子", "朋友", "通用"];
+  const profiles = state.profiles || [];
+  const selectedA = Number(last.profile_a_id) || (profiles[0]?.id ?? "");
+  const selectedB = Number(last.profile_b_id) || (profiles[1]?.id ?? "");
+  const relation = last.relation_type || "情侣";
+  const opts = (selected) => `<option value="">请选择命主档案</option>` + profiles.map((p) => `<option value="${p.id}" ${Number(selected) === p.id ? "selected" : ""}>${escapeHtml(p.name)}，${escapeHtml(p.gender)}，${escapeHtml(fmtFullTime(p.birth_datetime))}</option>`).join("");
+  box.innerHTML = `
+    <h2>合盘分析</h2>
+    <p class="form-desc">从命例档案中任选两位命主，合参五行互补、日主十神、四柱合冲、日支宫位与运势节奏。</p>
+    ${profiles.length < 2 ? `<div class="hp-tip">命例档案不足两位，请先到命例档案中建立至少两份档案，再回来合盘。</div>` : ""}
+    <div class="field">
+      <label>甲主档案</label>
+      <select class="select" id="hp-a">${opts(selectedA)}</select>
+    </div>
+    <div class="field">
+      <label>乙主档案</label>
+      <select class="select" id="hp-b">${opts(selectedB)}</select>
+    </div>
+    <div class="field">
+      <label>合盘类型</label>
+      <select class="select" id="hp-relation">
+        ${relations.map((r) => `<option value="${r}" ${r === relation ? "selected" : ""}>${r}</option>`).join("")}
+      </select>
+      <span class="hint">不同类型会调整评分权重，例如合作更看五行与运势同步，婚姻更看日支宫位与配偶星。</span>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" id="hp-submit" ${profiles.length < 2 ? "disabled" : ""}>${icon("link")}合盘分析</button>
+    </div>
+  `;
+  hydrateIcons(box);
+  $("#hp-submit", box).addEventListener("click", async () => {
+    const aId = Number($("#hp-a", box).value);
+    const bId = Number($("#hp-b", box).value);
+    const rel = $("#hp-relation", box).value;
+    if (!aId || !bId) { toast("请选择两位命主档案", "err"); return; }
+    if (aId === bId) { toast("请选择两位不同命主进行合盘", "err"); return; }
+    state.lastInputs.hepan = { profile_a_id: aId, profile_b_id: bId, relation_type: rel };
+    await submitReading("hepan", { profile_a_id: aId, profile_b_id: bId, relation_type: rel }, null);
+  });
+}
+
 function renderXingmingForm(box) {
   const last = state.lastInputs.xingming || { name: "", strokes_override: "" };
   box.innerHTML = `
@@ -639,7 +696,9 @@ function renderXingmingForm(box) {
 
 async function submitReading(technique, payload, profileId) {
   const panel = $("#result-panel");
-  const submitBtn = $(`#${technique === "bazi" ? "bazi" : technique === "meihua" ? "mh" : technique === "liuyao" ? "ly" : "xm"}-submit`);
+  const btnId = { bazi: "bazi", meihua: "mh", liuyao: "ly", xingming: "xm", hepan: "hp" }[technique] || technique;
+  const submitBtn = $(`#${btnId}-submit`);
+  if (submitBtn) submitBtn.disabled = true;
   if (panel) panel.innerHTML = `<div class="paper-card empty" style="padding:60px 20px"><span class="spinner"></span><h3>正在推演</h3><p>排布干支，参详五行，请稍候</p></div>`;
   try {
     const res = await api.readings.calculate({ technique, input: payload, profile_id: profileId || null });
@@ -651,6 +710,8 @@ async function submitReading(technique, payload, profileId) {
   } catch (e) {
     toast(e.message, "err");
     renderWorkspaceResult();
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 }
 
@@ -1156,7 +1217,7 @@ function openProfileModal(profile) {
 /* ================= Records ================= */
 
 function renderRecords(view) {
-  const filters = [["all", "全部"], ["bazi", "八字命盘"], ["meihua", "梅花易数"], ["liuyao", "六爻问卦"], ["xingming", "姓名五格"]];
+  const filters = [["all", "全部"], ["bazi", "八字命盘"], ["meihua", "梅花易数"], ["liuyao", "六爻问卦"], ["xingming", "姓名五格"], ["hepan", "合盘分析"]];
   view.innerHTML = `
     <div class="page-head">
       <div>
@@ -1209,7 +1270,7 @@ async function loadRecords() {
           <p>${escapeHtml(cleanText(it.summary || ""))}</p>
         </div>
         <div class="record-meta">
-          <div>${escapeHtml(techLabel(it.technique))}${it.ai_text ? " 已解读" : ""}</div>
+          <div>${escapeHtml(techLabel(it.technique))}${it.has_ai ? " 已解读" : ""}</div>
           <div>${escapeHtml(fmtTime(it.created_at))}</div>
         </div>
         <div class="record-actions">

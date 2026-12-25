@@ -273,6 +273,153 @@ function renderXingmingVisual(r) {
   `;
 }
 
+function hepanPersonCard(p, tag) {
+  const pillars = (p.pillars || []).map((x) => `
+    <div class="hp-pillar">
+      <span class="hp-pillar-label">${escapeHtml(x.label)}</span>
+      <span class="hp-gz"><b class="${elClass(x.stem_element)}">${escapeHtml(x.stem)}</b><b class="${elClass(x.branch_element)}">${escapeHtml(x.branch)}</b></span>
+      <span class="hp-god">${escapeHtml(x.ten_god)}</span>
+    </div>`).join("");
+  const fav = p.favorable || {};
+  return `
+    <div class="paper-card info-card">
+      <h3>${escapeHtml(tag)} ${escapeHtml(p.name || "")}</h3>
+      <div class="kv"><span>基本信息</span><span>${escapeHtml(p.gender || "")}，${escapeHtml(p.birth_text || "")}${p.city ? `，${escapeHtml(p.city)}` : ""}</span></div>
+      <div class="hp-pillars">${pillars}</div>
+      <div class="tag-row">
+        <span class="chip jade">日主 ${escapeHtml(p.day_master?.stem || "")}${escapeHtml(p.day_master?.element || "")}</span>
+        <span class="chip">${escapeHtml(p.strength?.level || "")} ${p.strength?.score ?? 0}分</span>
+        ${(fav.tiaohou_stems || []).length ? `<span class="chip gold">调候 ${escapeHtml(fav.tiaohou_stems.join("、"))}</span>` : ""}
+        <span class="chip">喜用 ${escapeHtml((fav.elements || []).join("、"))}</span>
+        ${(fav.avoid || []).length ? `<span class="chip red">忌 ${escapeHtml(fav.avoid.join("、"))}</span>` : ""}
+      </div>
+      <div class="kv"><span>命局摘要</span><span>${escapeHtml(p.summary || "")}</span></div>
+    </div>`;
+}
+
+function renderHepanVisual(r) {
+  const persons = r.persons || {};
+  const pa = persons.a || {};
+  const pb = persons.b || {};
+  const wx = r.wuxing || {};
+  const rel = r.relations || {};
+  const palace = r.palace || {};
+  const fortune = r.fortune || {};
+  const dims = r.dimensions || [];
+
+  const dimHtml = dims.map((d) => {
+    const score = Math.max(0, Math.min(100, Number(d.score) || 0));
+    return `<div class="hp-dim">
+      <div class="hp-dim-head"><span>${escapeHtml(d.title || "")}</span><b>${score}分</b></div>
+      <div class="meter-track"><div class="meter-fill" style="width:${score}%;background:linear-gradient(90deg,#c1503b,#b4432f)"></div></div>
+      <div class="hp-dim-foot"><span>权重${d.weight}%</span><span>${escapeHtml(d.summary || "")}</span></div>
+    </div>`;
+  }).join("");
+
+  const wxRows = ["木", "火", "土", "金", "水"].map((el) => {
+    const a = Number((wx.pct_a || {})[el] || 0);
+    const b = Number((wx.pct_b || {})[el] || 0);
+    return `<div class="hp-wx-row">
+      <span class="hp-wx-el ${elClass(el)}">${el}</span>
+      <div class="hp-wx-bars">
+        <div class="hp-wx-bar"><span class="hp-wx-name">${escapeHtml(pa.name || "甲")}</span><div class="meter-track"><div class="meter-fill bg-${el}" style="width:${Math.min(100, a)}%"></div></div><span class="hp-wx-val">${a}%</span></div>
+        <div class="hp-wx-bar"><span class="hp-wx-name">${escapeHtml(pb.name || "乙")}</span><div class="meter-track"><div class="meter-fill bg-${el}" style="width:${Math.min(100, b)}%"></div></div><span class="hp-wx-val">${b}%</span></div>
+      </div>
+    </div>`;
+  }).join("");
+
+  const relItems = [...(rel.items || [])].sort((x, y) => Math.abs(y.weight || 0) - Math.abs(x.weight || 0));
+  const relHtml = relItems.length
+    ? relItems.slice(0, 8).map((it) => `<div class="hp-rel ${it.positive === false ? "bad" : it.positive === true ? "good" : ""}"><span class="hp-rel-kind">${escapeHtml(it.kind || "")}</span><span>${escapeHtml(it.detail || "")}</span></div>`).join("")
+    : `<p class="hp-muted">四柱之间未见明显合冲。</p>`;
+
+  const palacePoints = (palace.points || []).slice(0, 5).map((x) => `<p class="hp-note">${escapeHtml(x)}</p>`).join("");
+  const cycleChip = (p, c) => c
+    ? `<span class="chip ${c.favorable ? "jade" : "red"}">${escapeHtml(p.name || "")} ${escapeHtml(c.gz || "")} ${c.favorable ? "与喜用合" : "与喜用违"}</span>`
+    : `<span class="chip">${escapeHtml(p.name || "")} 尚未起运</span>`;
+  const yearsHtml = (fortune.a_years || []).map((y, i) => {
+    const yb = (fortune.b_years || [])[i] || {};
+    const bCount = yb.fav_count ?? 0;
+    const bothFav = y.fav_count >= 1 && bCount >= 1;
+    const bothBad = y.fav_count === 0 && bCount === 0;
+    const cls = bothFav ? "jade" : bothBad ? "red" : "";
+    return `<span class="chip ${cls}">${y.year} ${escapeHtml(y.gz || "")} 甲主${y.fav_count}喜 乙主${bCount}喜</span>`;
+  }).join("");
+
+  return `
+    <div class="paper-card result-hero">
+      <div class="rh-main">
+        <h2>${escapeHtml(r.title || "双人合盘")}</h2>
+        <p>${escapeHtml(r.summary || "")}</p>
+      </div>
+      <div class="result-stamp">${escapeHtml(r.level || "合盘")}<small>合盘 ${r.score ?? 0}分</small></div>
+    </div>
+
+    <div class="info-grid">
+      ${hepanPersonCard(pa, "甲主")}
+      ${hepanPersonCard(pb, "乙主")}
+    </div>
+
+    <div class="paper-card info-card">
+      <h3>分项评估</h3>
+      <div class="hp-dims">${dimHtml}</div>
+    </div>
+
+    <div class="info-grid">
+      <div class="paper-card info-card">
+        <h3>五行互补</h3>
+        <p class="hp-summary">${escapeHtml(wx.summary || "")}</p>
+        <div class="tag-row">
+          <span class="chip jade">喜用互补 ${wx.mutual_support ?? 0}分</span>
+          <span class="chip">分布相近 ${wx.similarity ?? 0}%</span>
+          <span class="chip ${(wx.conflict ?? 0) >= 30 ? "red" : "gold"}">忌神叠加影响 ${wx.conflict ?? 0}%</span>
+        </div>
+        <div class="hp-wx">${wxRows}</div>
+      </div>
+      <div class="paper-card info-card">
+        <h3>日主与四柱关系</h3>
+        <p class="hp-summary">${escapeHtml(rel.summary || "")}</p>
+        <div class="tag-row">
+          <span class="chip jade">甲主视乙主为 ${escapeHtml(rel.day_master_relation?.a_sees_b || "")}</span>
+          <span class="chip jade">乙主视甲主为 ${escapeHtml(rel.day_master_relation?.b_sees_a || "")}</span>
+          <span class="chip">日干 ${escapeHtml(rel.day_stem?.kind || "")}</span>
+          <span class="chip ${rel.day_branch?.positive === false ? "red" : rel.day_branch?.positive === true ? "jade" : ""}">日支 ${escapeHtml(rel.day_branch?.kind || "")}</span>
+        </div>
+        <div class="hp-rels">${relHtml}</div>
+      </div>
+    </div>
+
+    <div class="info-grid">
+      <div class="paper-card info-card">
+        <h3>${escapeHtml(palace.title || "日支宫位")}</h3>
+        <p class="hp-summary">${escapeHtml(palace.summary || "")}</p>
+        ${palacePoints}
+      </div>
+      <div class="paper-card info-card">
+        <h3>大运流年同步</h3>
+        <p class="hp-summary">${escapeHtml(fortune.summary || "")}</p>
+        <div class="tag-row">
+          ${cycleChip(pa, fortune.a_cycle)}
+          ${cycleChip(pb, fortune.b_cycle)}
+        </div>
+        <div class="tag-row">${yearsHtml}</div>
+      </div>
+    </div>
+
+    <div class="paper-card info-card">
+      <h3>合盘要点</h3>
+      <div class="tag-row" style="margin-top:0">
+        ${(r.highlights || []).map((x) => `<span class="chip jade">${escapeHtml(x)}</span>`).join("")}
+      </div>
+      <div class="hp-cautions">
+        ${(r.cautions || []).map((x) => `<p class="hp-caution">${escapeHtml(x)}</p>`).join("")}
+      </div>
+    </div>
+
+    ${renderSections(r.sections)}
+  `;
+}
+
 export function renderResult(result, options = {}) {
   if (!result) return "";
   const tech = result.technique;
@@ -281,6 +428,7 @@ export function renderResult(result, options = {}) {
   else if (tech === "meihua") visual = renderMeihuaVisual(result);
   else if (tech === "liuyao") visual = renderLiuyaoVisual(result);
   else if (tech === "xingming") visual = renderXingmingVisual(result);
+  else if (tech === "hepan") visual = renderHepanVisual(result);
   return `${visual}${renderAiPanel(options.readingId, options.aiText || "", !!options.configured)}`;
 }
 

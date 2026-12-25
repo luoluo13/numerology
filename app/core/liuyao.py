@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from . import calendar as cal
@@ -116,16 +116,18 @@ def _pick_yongshen(question: str, gender: str, lines: list[dict[str, Any]]) -> d
     q = question or ""
     if any(k in q for k in ("财", "钱", "生意", "投资", "买卖", "收入", "奖金", "收益")):
         target, reason = "妻财", "所问涉及财物与收益，取妻财为用神。"
-    elif any(k in q for k in ("事业", "工作", "升职", "考试", "官运", "求职", "诉讼", "职位")):
+    elif any(k in q for k in ("事业", "工作", "升职", "官运", "求职", "诉讼", "职位")):
         target, reason = "官鬼", "所问涉及事业职位与功名，取官鬼为用神。"
     elif any(k in q for k in ("感情", "婚姻", "恋爱", "对象", "伴侣", "婚")):
         if gender == "女":
             target, reason = "官鬼", "女命问感情，取官鬼为用神。"
         else:
             target, reason = "妻财", "男命问感情，取妻财为用神。"
-    elif any(k in q for k in ("健康", "疾病", "身体", "平安", "医药")):
-        target, reason = "子孙", "所问涉及健康与平安，取子孙为用神。"
-    elif any(k in q for k in ("学业", "文书", "合同", "证件", "房屋", "父母")):
+    elif any(k in q for k in ("医药", "平安")):
+        target, reason = "子孙", "所问涉及医药与平安，取子孙为用神。"
+    elif any(k in q for k in ("健康", "疾病", "身体")):
+        target, reason = "世爻", "所问涉及自身健康，以世爻为用神参看，子孙可作医药辅助。"
+    elif any(k in q for k in ("学业", "考试", "文书", "合同", "证件", "房屋", "父母")):
         target, reason = "父母", "所问涉及文书学业或长辈，取父母为用神。"
     elif any(k in q for k in ("出行", "行程", "远方")):
         target, reason = "世爻", "所问涉及自身出行，以世爻为用神参看。"
@@ -204,13 +206,22 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
 
     day_raw = payload.get("date")
     if day_raw:
-        try:
-            day_dt = datetime.strptime(str(day_raw)[:10], "%Y-%m-%d")
-        except ValueError:
-            raise ValueError("起卦日期格式应为 年-月-日")
+        raw = str(day_raw).strip()
+        day_dt = None
+        for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S"):
+            try:
+                day_dt = datetime.strptime(raw, fmt)
+                break
+            except ValueError:
+                continue
+        if day_dt is None:
+            try:
+                day_dt = datetime.strptime(raw[:10], "%Y-%m-%d").replace(hour=12)
+            except ValueError:
+                raise ValueError("起卦日期格式应为 年-月-日 或 年-月-日 时:分")
     else:
         day_dt = datetime.now()
-    fp = cal.get_four_pillars(day_dt.replace(hour=12))
+    fp = cal.get_four_pillars(day_dt)
     day_stem = cal.STEMS[fp["day"]["stem"]]
     month_branch = cal.BRANCHES[fp["month"]["branch"]]
     month_el = cal.BRANCH_ELEMENTS[fp["month"]["branch"]]
@@ -375,6 +386,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         },
     ]
 
+    display_dt = day_dt + timedelta(days=1) if day_dt.hour >= 23 else day_dt
     return {
         "technique": "liuyao",
         "question": question,
@@ -382,7 +394,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         "sums": sums,
         "moving_lines": moving,
         "day": {
-            "date": day_dt.strftime("%Y年%m月%d日"),
+            "date": display_dt.strftime("%Y年%m月%d日"),
             "day_ganzhi": fp["day"]["gz"],
             "day_stem": day_stem,
             "month_branch": month_branch,

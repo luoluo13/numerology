@@ -21,6 +21,7 @@ export const ICONS = {
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 4v7h-7"/></svg>',
   user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.5 3.8-5 7-5s5.8 1.5 7 5"/></svg>',
   shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="4.2"/><circle cx="16" cy="12" r="4.2"/><path d="M12 8.8v6.4"/></svg>',
 };
 
 export function icon(name, cls = "") {
@@ -214,4 +215,5 @@ export const TECH_META = {
   meihua: { name: "梅花易数", short: "观象起卦", icon: "hex" },
   liuyao: { name: "六爻问卦", short: "纳甲断事", icon: "coin" },
   xingming: { name: "姓名五格", short: "数理析名", icon: "name" },
+  hepan: { name: "合盘分析", short: "双人合参", icon: "link" },
 };

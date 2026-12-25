@@ -202,6 +202,21 @@ def get_reading(reading_id: int) -> dict[str, Any] | None:
     return _reading_row(row)
 
 
+def list_reading_meta(limit: int = 60) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, technique, title, profile_id, input_json, summary, created_at FROM readings "
+            "ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["input"] = json.loads(item.pop("input_json") or "{}")
+        result.append(item)
+    return result
+
+
 def list_readings(technique: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
     sql = "SELECT id, technique, title, profile_id, input_json, result_json, summary, ai_text, created_at FROM readings"
     params: list[Any] = []
