@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>玄枢 周易智能推演</title>
+  <meta name="description" content="玄枢命理，融合传统典籍与智能对话的周易推演框架" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23b4432f'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23fbf6ea' font-family='KaiTi,serif'%3E玄%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="paper-grain" aria-hidden="true"></div>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand" data-route="home" role="button" tabindex="0">
+        <div class="brand-seal">玄</div>
+        <div class="brand-text">
+          <div class="brand-name">玄枢</div>
+          <div class="brand-sub">周易智能推演</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="nav">
+        <button class="nav-item" data-route="home">
+          <span class="nav-icon" data-icon="compass"></span>
+          <span class="nav-label">推演台</span>
+        </button>
+        <button class="nav-item" data-route="chat">
+          <span class="nav-icon" data-icon="chat"></span>
+          <span class="nav-label">对话问命</span>
+        </button>
+        <button class="nav-item" data-route="workspace">
+          <span class="nav-icon" data-icon="bagua"></span>
+          <span class="nav-label">快速推演</span>
+        </button>
+        <button class="nav-item" data-route="profiles">
+          <span class="nav-icon" data-icon="scroll"></span>
+          <span class="nav-label">命例档案</span>
+        </button>
+        <button class="nav-item" data-route="records">
+          <span class="nav-icon" data-icon="book"></span>
+          <span class="nav-label">推演记录</span>
+        </button>
+        <button class="nav-item" data-route="library">
+          <span class="nav-icon" data-icon="library"></span>
+          <span class="nav-label">典籍阁</span>
+        </button>
+        <button class="nav-item" data-route="settings">
+          <span class="nav-icon" data-icon="settings"></span>
+          <span class="nav-label">接口设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="api-pill" id="api-pill">
+          <span class="dot"></span>
+          <span id="api-pill-text">本地推演</span>
+        </div>
+        <div class="sidebar-quote">
+          <span>穷理尽性</span>
+          <span>以至于命</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="mobile-menu" id="mobile-menu" aria-label="打开导航">
+          <span></span><span></span><span></span>
+        </button>
+        <div class="topbar-title">
+          <h1 id="page-title">推演台</h1>
+          <p id="page-subtitle">观象知几，演数明理</p>
+        </div>
+        <div class="topbar-right">
+          <div class="today-chip" id="today-chip">
+            <span class="today-label">今日干支</span>
+            <span class="today-value" id="today-value">载入中</span>
+          </div>
+          <button class="avatar-btn" id="quick-chat-btn" title="开始问命">
+            <span data-icon="chat"></span>
+          </button>
+        </div>
+      </header>
+
+      <div class="view" id="view"></div>
+    </main>
+  </div>
+
+  <div class="sidebar-mask" id="sidebar-mask"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

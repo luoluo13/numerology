@@ -1,0 +1,293 @@
+import { escapeHtml, icon, cleanText, renderMarkdown, TECH_META } from "./ui.js";
+
+function elClass(el) {
+  return ["木", "火", "土", "金", "水"].includes(el) ? `el-${el}` : "";
+}
+
+function renderSections(sections = []) {
+  if (!sections.length) return "";
+  return `<div class="sections">${sections.map((s, i) => `
+    <section class="paper-card text-section" style="animation:fadeUp .45s ease both;animation-delay:${i * 0.05}s">
+      <h3>${escapeHtml(cleanText(s.title || ""))}${s.source ? `<span class="src">${escapeHtml(cleanText(s.source))}</span>` : ""}</h3>
+      <p>${escapeHtml(cleanText(s.content || ""))}</p>
+    </section>`).join("")}</div>`;
+}
+
+export function renderAiPanel(readingId, aiText = "", configured = false) {
+  const hasText = !!(aiText && aiText.trim());
+  return `
+    <section class="paper-card ai-panel" id="ai-panel">
+      <div class="ai-panel-head">
+        <h3>玄枢深度解读</h3>
+        <button class="btn btn-soft btn-sm" id="ai-interpret-btn" data-reading-id="${readingId || ""}" ${readingId ? "" : "disabled"}>
+          ${icon("spark")}<span>${hasText ? "重新解读" : "请玄枢解读"}</span>
+        </button>
+      </div>
+      <div class="ai-body ${hasText ? "" : "empty-ai"}" id="ai-body">${hasText ? renderMarkdown(aiText) : (configured ? "点击上方按钮，由大模型结合典籍与命盘数据生成一段更细腻的个性化解读。" : "当前尚未配置大模型接口，请前往接口设置填写兼容 OpenAI 的服务信息。配置完成后即可生成深度解读。")}</div>
+    </section>`;
+}
+
+function renderBaziVisual(r) {
+  const p = r.pillars || [];
+  const fe = r.five_elements || {};
+  const st = r.strength || {};
+  const fav = r.favorable || {};
+  const luck = r.luck || {};
+  const maxScore = Math.max(1, ...Object.values(fe.scores || { 木: 1 }));
+  const pillarsHtml = p.map((item) => `
+    <div class="pillar ${item.key === "day" ? "day" : ""}">
+      <span class="pillar-label">${escapeHtml(item.label)}</span>
+      <span class="pillar-god">${escapeHtml(item.ten_god)}</span>
+      <div class="pillar-gz">
+        <span class="pillar-stem ${elClass(item.stem_element)}">${escapeHtml(item.stem)}</span>
+        <span class="pillar-el">${escapeHtml(item.stem_element)}</span>
+        <span class="pillar-branch ${elClass(item.branch_element)}">${escapeHtml(item.branch)}</span>
+        <span class="pillar-el">${escapeHtml(item.branch_element)}</span>
+      </div>
+      <div class="pillar-hidden">${(item.hidden || []).map((h) => `<span class="${elClass(h.element)}">${escapeHtml(h.stem)} ${escapeHtml(h.ten_god)}</span>`).join("")}</div>
+      <div class="pillar-nayin">${escapeHtml(item.nayin)}</div>
+    </div>`).join("");
+
+  const meters = ["木", "火", "土", "金", "水"].map((el) => {
+    const score = (fe.scores || {})[el] || 0;
+    const pct = Math.round((score / maxScore) * 100);
+    return `<div class="meter-row">
+      <span class="meter-label"><i class="bg-${el}" style="width:7px;height:7px;border-radius:50%;display:inline-block"></i>${el}</span>
+      <div class="meter-track"><div class="meter-fill bg-${el}" style="width:${pct}%"></div></div>
+      <span class="meter-val">${score}</span>
+    </div>`;
+  }).join("");
+
+  const shenshaHtml = (r.shensha || []).length
+    ? r.shensha.map((s) => `<span class="chip gold" title="${escapeHtml(s.note || "")}">${escapeHtml(s.name)} ${escapeHtml(s.position)}${escapeHtml(s.branch)}</span>`).join("")
+    : `<span class="chip">四柱平和</span>`;
+
+  const cyclesHtml = (luck.cycles || []).map((c) => {
+    const current = luck.current_cycle && luck.current_cycle.index === c.index;
+    return `<div class="luck-item ${current ? "current" : ""}">
+      <div class="l-gz"><span class="${elClass(c.stem_element)}">${escapeHtml(c.stem)}</span><span class="${elClass(c.branch_element)}">${escapeHtml(c.branch)}</span></div>
+      <div class="l-god">${escapeHtml(c.ten_god)}</div>
+      <div class="l-age">${c.start_age}岁至${c.end_age}岁</div>
+      <div class="l-year">${c.start_year}年起</div>
+    </div>`;
+  }).join("");
+
+  const tiaohou = r.tiaohou || {};
+  const basisList = (st.basis || []).filter((b) => b.label !== "基础力量");
+  const basisSummary = basisList.length
+    ? basisList.map((b) => `${b.label}加${b.points}分`).join("，")
+    : "无额外加权";
+  return `
+    <div class="paper-card result-hero">
+      <div class="rh-main">
+        <h2>${escapeHtml(r.name)} 八字命盘</h2>
+        <p>${escapeHtml(r.gender)}命，${escapeHtml(r.birth?.text || "")}。${escapeHtml(r.summary || "")}</p>
+      </div>
+      <div class="result-stamp">${escapeHtml(st.level || "命盘")}<small>日主旺衰</small></div>
+    </div>
+
+    <div class="paper-card pillars">${pillarsHtml}</div>
+
+    <div class="info-grid">
+      <div class="paper-card info-card">
+        <h3>五行与旺衰</h3>
+        <div class="strength-box">
+          <div class="strength-ring" style="--pct:${Math.max(4, Math.min(100, st.score || 0))}%"><b>${st.score || 0}<small>分</small></b></div>
+          <div class="strength-meta">
+            <b>${escapeHtml(st.level || "")}</b>
+            <span>日主${escapeHtml(r.day_master?.stem || "")}${escapeHtml(r.day_master?.element || "")}，基础${st.raw_score ?? st.score ?? 0}分，综合${st.score || 0}分。${escapeHtml(basisSummary)}。</span>
+          </div>
+        </div>
+        ${meters}
+      </div>
+      <div class="paper-card info-card">
+        <h3>喜用与调候</h3>
+        <div class="tag-row" style="margin-top:0">
+          ${(fav.tiaohou_stems || []).length
+            ? `<span class="chip jade">调候用神 ${escapeHtml(fav.tiaohou_stems.join("、"))}</span>`
+            : `<span class="chip jade">喜用 ${escapeHtml((fav.primary || fav.elements || []).join("、"))}</span>`}
+          ${(fav.fuyi_elements || []).length ? `<span class="chip gold">扶抑 喜${escapeHtml(fav.fuyi_elements.join("、"))}</span>` : ""}
+          ${(fav.avoid || []).length ? `<span class="chip red">忌 ${escapeHtml(fav.avoid.join("、"))}</span>` : ""}
+        </div>
+        <div class="kv" style="margin-top:12px"><span>取用依据</span><span>${escapeHtml(fav.reason || "")}${fav.caution ? escapeHtml(fav.caution) : ""}</span></div>
+        <div class="kv"><span>当前流年</span><span>${r.current_year?.year || ""}年 ${escapeHtml(r.current_year?.gz || "")}，主${escapeHtml(r.current_year?.ten_god || "")}</span></div>
+        <div class="kv"><span>神煞提示</span><span>${shenshaHtml}</span></div>
+        ${tiaohou.title ? `<div class="kv"><span>调候条目</span><span>穷通宝鉴 ${escapeHtml(tiaohou.title)}</span></div>` : ""}
+      </div>
+    </div>
+
+    <div class="paper-card info-card">
+      <h3>大运走势</h3>
+      <div class="kv" style="border-bottom:0;padding-top:0"><span>${escapeHtml(luck.direction || "")}</span><span>${escapeHtml(luck.start_text || "")}，约${escapeHtml(luck.start_date || "")}交运</span></div>
+      <div class="luck-scroll">${cyclesHtml}</div>
+    </div>
+
+    ${renderSections(r.sections)}
+  `;
+}
+
+function hexLines(lines = []) {
+  return `<div class="hex-lines">${lines.map((ln) => `
+    <div class="hex-line ${ln.yang ? "" : "yin"} ${ln.moving ? "moving" : ""}">
+      <span class="bar"></span>${ln.yang ? "" : `<span class="bar"></span>`}
+    </div>`).join("")}</div>`;
+}
+
+function hexCard(item, tag, primary = false) {
+  if (!item) return "";
+  return `<div class="hex-card ${primary ? "primary" : ""}">
+    <span class="hex-tag">${escapeHtml(tag)}</span>
+    ${hexLines(item.lines || [])}
+    <div class="hex-name">${escapeHtml(item.name || "")}</div>
+    <div class="hex-sub">上${escapeHtml(item.upper?.name || "")}${escapeHtml(item.upper?.nature || "")} 下${escapeHtml(item.lower?.name || "")}${escapeHtml(item.lower?.nature || "")}</div>
+    <div class="hex-meaning">${escapeHtml(item.meaning || "")}</div>
+    ${item.gua_ci ? `<div class="hex-gua">${escapeHtml(item.gua_ci)}</div>` : ""}
+  </div>`;
+}
+
+function renderMeihuaVisual(r) {
+  const rel = r.relations || {};
+  const relCard = (title, obj) => obj ? `<div class="kv"><span>${escapeHtml(title)}</span><span>${escapeHtml(obj.name)}，${escapeHtml(obj.text)}</span></div>` : "";
+  return `
+    <div class="paper-card result-hero">
+      <div class="rh-main">
+        <h2>梅花易数 观象</h2>
+        <p>所问：${escapeHtml(r.question)}。${escapeHtml(r.method_label)}，${escapeHtml(r.time_text)}。</p>
+      </div>
+      <div class="result-stamp">${escapeHtml(r.fortune)}<small>卦象总评</small></div>
+    </div>
+
+    <div class="paper-card hex-showcase">
+      ${hexCard(r.ben, "本卦 主当下", true)}
+      ${hexCard(r.hu, "互卦 主过程")}
+      ${hexCard(r.bian, "变卦 主趋向")}
+    </div>
+
+    <div class="info-grid">
+      <div class="paper-card info-card">
+        <h3>体用生克</h3>
+        <div class="kv"><span>体卦</span><span>${escapeHtml(r.ti?.position || "")}${escapeHtml(r.ti?.name || "")}，五行属${escapeHtml(r.ti?.element || "")}，${escapeHtml(r.ti?.image || "")}</span></div>
+        <div class="kv"><span>用卦</span><span>${escapeHtml(r.yong?.position || "")}${escapeHtml(r.yong?.name || "")}，五行属${escapeHtml(r.yong?.element || "")}，${escapeHtml(r.yong?.image || "")}</span></div>
+        <div class="kv"><span>动爻</span><span>第${r.moving_line}爻发动</span></div>
+        ${relCard("体用关系", rel.ti_yong)}
+      </div>
+      <div class="paper-card info-card">
+        <h3>互变之机</h3>
+        ${relCard("中间过程", rel.hu)}
+        ${relCard("最终趋向", rel.bian)}
+        <div class="kv"><span>卦象总评</span><span>${escapeHtml(r.fortune)}，综合得分 ${r.fortune_score}</span></div>
+      </div>
+    </div>
+
+    ${renderSections(r.sections)}
+  `;
+}
+
+function lyLine(ln) {
+  return `<div class="ly-line ${ln.yang ? "" : "yin"} ${ln.moving ? "moving" : ""}">
+    <span class="ly-bar"></span>${ln.yang ? "" : `<span class="ly-bar"></span>`}
+  </div>`;
+}
+
+function renderLiuyaoVisual(r) {
+  const lines = [...(r.ben?.lines || [])].sort((a, b) => b.position - a.position);
+  const fushen = r.yong_shen?.fushen;
+  const rows = lines.map((ln) => {
+    const fs = fushen && fushen.under_position === ln.position ? `${escapeHtml(fushen.liuqin)} ${escapeHtml(fushen.branch)}${escapeHtml(fushen.element)}` : "";
+    const changed = ln.changed ? `${escapeHtml(ln.changed.liuqin)} ${escapeHtml(ln.changed.stem)}${escapeHtml(ln.changed.branch)} <span class="${elClass(ln.changed.element)}">${escapeHtml(ln.changed.element)}</span>` : "";
+    return `<tr>
+      <td class="ly-god">${escapeHtml(ln.liushen)}</td>
+      <td class="ly-god">${fs}</td>
+      <td><b>${escapeHtml(ln.liuqin)}</b> <span class="${elClass(ln.element)}">${escapeHtml(ln.stem)}${escapeHtml(ln.branch)}${escapeHtml(ln.element)}</span>${ln.moving ? ' <span class="ly-moving">动</span>' : ""}</td>
+      <td>${lyLine(ln)}</td>
+      <td>${ln.is_shi ? '<span class="ly-shi shi">世</span>' : ln.is_ying ? '<span class="ly-shi ying">应</span>' : ""}</td>
+      <td>${changed}</td>
+    </tr>`;
+  }).join("");
+
+  const yong = r.yong_shen || {};
+  return `
+    <div class="paper-card result-hero">
+      <div class="rh-main">
+        <h2>六爻问占 ${escapeHtml(r.ben?.name || "")}</h2>
+        <p>所问：${escapeHtml(r.question)}。${escapeHtml(r.day?.date || "")}，日干${escapeHtml(r.day?.day_stem || "")}，月建${escapeHtml(r.day?.month_branch || "")}月。</p>
+      </div>
+      <div class="result-stamp">${escapeHtml(r.fortune)}<small>卦象总评</small></div>
+    </div>
+
+    <div class="paper-card liuyao-board">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <span class="chip red">本卦 ${escapeHtml(r.ben?.name || "")}</span>
+        <span class="chip">${escapeHtml(r.ben?.palace || "")}宫${escapeHtml(r.ben?.palace_element || "")}</span>
+        <span class="chip">${escapeHtml(r.ben?.kind || "")}</span>
+        <span class="chip">世${r.ben?.shi}爻 应${r.ben?.ying}爻</span>
+        <span class="chip gold">变卦 ${escapeHtml(r.bian?.name || "")}</span>
+        <span class="chip jade">用神 ${escapeHtml(yong.label || yong.liuqin || "")}${escapeHtml(yong.line?.branch || "")}${escapeHtml(yong.element || "")} 月令${escapeHtml(yong.state || "")}</span>
+      </div>
+      <table class="ly-table">
+        <thead><tr><th>六神</th><th>伏神</th><th>六亲与纳甲</th><th>卦爻</th><th>世应</th><th>变爻</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+
+    ${renderSections(r.sections)}
+  `;
+}
+
+function renderXingmingVisual(r) {
+  const order = ["天格", "人格", "地格", "外格", "总格"];
+  const grids = order.map((key) => {
+    const g = r.grids?.[key];
+    if (!g) return "";
+    return `<div class="grid-card ${key === "人格" ? "core" : ""}">
+      <div class="g-name">${escapeHtml(key)}</div>
+      <div class="g-num ${elClass(g.element)}">${g.number}</div>
+      <div class="g-title">${escapeHtml(g.name)}</div>
+      <span class="g-level ${escapeHtml(g.level)}">${escapeHtml(g.level)}</span>
+      <div class="g-desc">${escapeHtml(g.desc)}</div>
+    </div>`;
+  }).join("");
+  const sc = r.sancai || {};
+  const nodes = (sc.elements || []).map((el, i) => `<div class="sancai-node ${elClass(el)}">${escapeHtml(el)}</div>${i < 2 ? `<span class="sancai-arrow">${escapeHtml((sc.relations || [])[i] || "")}</span>` : ""}`).join("");
+  const strokes = (r.strokes || []).map((s) => `<span class="chip">${escapeHtml(s.char)} ${s.strokes}画</span>`).join("");
+  return `
+    <div class="paper-card result-hero">
+      <div class="rh-main">
+        <h2>${escapeHtml(r.name)} 姓名五格</h2>
+        <p>姓${escapeHtml(r.surname)}，名${escapeHtml(r.given)}。${escapeHtml(r.summary || "")}</p>
+      </div>
+      <div class="result-stamp">${escapeHtml(r.fortune)}<small>姓名总评</small></div>
+    </div>
+
+    <div class="paper-card grids">${grids}</div>
+
+    <div class="paper-card sancai-box">
+      <div class="sancai-flow">${nodes}</div>
+      <div class="sancai-text">
+        <div class="tag-row" style="margin-top:0;margin-bottom:8px">${strokes}</div>
+        三才配置评为${escapeHtml(sc.level || "")}。${escapeHtml(sc.text || "")}
+      </div>
+    </div>
+
+    ${renderSections(r.sections)}
+  `;
+}
+
+export function renderResult(result, options = {}) {
+  if (!result) return "";
+  const tech = result.technique;
+  let visual = "";
+  if (tech === "bazi") visual = renderBaziVisual(result);
+  else if (tech === "meihua") visual = renderMeihuaVisual(result);
+  else if (tech === "liuyao") visual = renderLiuyaoVisual(result);
+  else if (tech === "xingming") visual = renderXingmingVisual(result);
+  return `${visual}${renderAiPanel(options.readingId, options.aiText || "", !!options.configured)}`;
+}
+
+export function renderRecordDetail(reading, configured = false) {
+  return renderResult(reading.result, { readingId: reading.id, aiText: reading.ai_text, configured });
+}
+
+export function techIcon(tech) {
+  return (TECH_META[tech] || {}).icon || "bagua";
+}
