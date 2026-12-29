@@ -420,6 +420,88 @@ function renderHepanVisual(r) {
   `;
 }
 
+const LR_EL = { 子: "水", 丑: "土", 寅: "木", 卯: "木", 辰: "土", 巳: "火", 午: "火", 未: "土", 申: "金", 酉: "金", 戌: "土", 亥: "水" };
+const LR_AUSP = new Set(["贵人", "六合", "青龙", "太常", "太阴", "天后"]);
+const LR_GRID = [["巳", "午", "未", "申"], ["辰", null, null, "酉"], ["卯", null, null, "戌"], ["寅", "丑", "子", "亥"]];
+
+function lrJm(j) {
+  return `<span class="lr-jm ${LR_AUSP.has(j) ? "ausp" : ""}">${escapeHtml(j || "")}</span>`;
+}
+
+function renderDaliurenVisual(r) {
+  const tp = r.tianpan || {}, jm = r.jiang || {}, st = r.states || {};
+  const cell = (g) => `<div class="lr-cell">
+    <div class="lr-top">${lrJm(jm[tp[g]])}<b class="${elClass(LR_EL[tp[g]])}">${escapeHtml(tp[g] || "")}</b></div>
+    <div class="lr-g">${escapeHtml(g)}</div>
+  </div>`;
+  const inner = [
+    `<b>${escapeHtml(r.time?.day_gz || "")}</b><small>日干支 ${escapeHtml(r.time?.hour_gz || "")}时</small>`,
+    `<b>${escapeHtml(r.daynight || "")}</b><small>${escapeHtml(r.daynight || "")}贵${escapeHtml(r.guiren?.used || "")}临${escapeHtml(r.guiren?.ground || "")}</small>`,
+    `<b>${escapeHtml(r.yuejiang?.name || "")}</b><small>月将加${escapeHtml(r.time?.hour || "")}时 ${escapeHtml(r.guiren?.direction || "")}</small>`,
+    `<b>${escapeHtml((r.xun?.kong || []).join(""))}</b><small>空亡 旬首${escapeHtml(r.xun?.head || "")}</small>`,
+  ];
+  let ni = 0;
+  const grid = LR_GRID.map((row) => row.map((g) => g ? cell(g) : `<div class="lr-cell lr-inner">${inner[ni++]}</div>`).join("")).join("");
+
+  const ke = [...(r.ke || [])].reverse().map((k) => `<div class="lr-ke">
+    <div class="lr-ke-top">${lrJm(k.jiang)}<b class="${elClass(k.top_el)}">${escapeHtml(k.top)}</b></div>
+    <div class="lr-ke-rel">${escapeHtml(k.rel || "")}</div>
+    <div class="lr-ke-bot ${elClass(k.bottom_el)}">${escapeHtml(k.bottom)}${k.stem ? "<i>日</i>" : ""}</div>
+    <small>第${k.idx}课</small>
+  </div>`).join("");
+
+  const chuan = (r.chuan || []).map((c) => `<div class="lr-chuan ${c.kong ? "kong" : ""}">
+    <div class="lr-chuan-label">${escapeHtml(c.label)}</div>
+    <div class="lr-chuan-top">${lrJm(c.jiang)}<b class="${elClass(LR_EL[c.branch])}">${escapeHtml(c.branch)}</b></div>
+    <div class="lr-chuan-name">${escapeHtml(c.name || "")}${c.kong ? '<span class="lr-kong">空</span>' : ""}</div>
+    <div class="lr-meta">遁干${escapeHtml(c.dun || "无")} ${escapeHtml(c.qin || "")} ${escapeHtml(c.state || "")}</div>
+    <div class="lr-meta">刑${escapeHtml(c.xing || "")} 合${escapeHtml(c.he || "")} 冲${escapeHtml(c.chong || "")}</div>
+  </div>`).join("");
+
+  const k = r.keti || {};
+  const extras = (r.extra_keti || []);
+  const stateChips = Object.entries(st).map(([b, s]) => `<span class="lr-state s-${s}">${escapeHtml(b)}${escapeHtml(s)}</span>`).join("");
+
+  return `
+    <div class="paper-card result-hero">
+      <div class="rh-main">
+        <h2>大六壬问卦 ${escapeHtml(k.name || "")}</h2>
+        <p>所问：${escapeHtml(r.question)}。${escapeHtml(r.time?.text || "")}，日干支${escapeHtml(r.time?.day_gz || "")}，时辰${escapeHtml(r.time?.hour_gz || "")}，${escapeHtml(r.daynight || "")}占。</p>
+      </div>
+      <div class="result-stamp">${escapeHtml(r.fortune)}<small>课象总评</small></div>
+    </div>
+
+    <div class="paper-card lr-board">
+      <div class="lr-grid">${grid}</div>
+      <div class="lr-side">
+        <h3>四课</h3>
+        <div class="lr-ke-row">${ke}</div>
+        <h3>三传</h3>
+        <div class="lr-chuan-row">${chuan}</div>
+      </div>
+    </div>
+
+    <div class="info-grid">
+      <div class="paper-card info-card">
+        <h3>起课要素</h3>
+        <div class="kv"><span>月将</span><span>${escapeHtml(r.yuejiang?.name || "")}，自${escapeHtml(r.yuejiang?.term || "")}后用事</span></div>
+        <div class="kv"><span>贵人</span><span>昼贵${escapeHtml(r.guiren?.day || "")} 夜贵${escapeHtml(r.guiren?.night || "")}，用${escapeHtml(r.guiren?.used || "")}临${escapeHtml(r.guiren?.ground || "")}，${escapeHtml(r.guiren?.direction || "")}</span></div>
+        <div class="kv"><span>旬首空亡</span><span>旬首${escapeHtml(r.xun?.head || "")}，空亡${escapeHtml((r.xun?.kong || []).join(""))}</span></div>
+        <div class="kv"><span>旺相休囚</span><span class="lr-states">${stateChips}</span></div>
+      </div>
+      <div class="paper-card info-card">
+        <h3>课体释义</h3>
+        <div class="kv"><span>课体</span><span>${escapeHtml(k.name || "")}${extras.length ? "，兼" + extras.map((e) => escapeHtml(e.name)).join("、") : ""}</span></div>
+        <div class="kv"><span>取法</span><span>${escapeHtml(k.rule || "")}</span></div>
+        <p class="lr-keti-text">${escapeHtml(cleanText(k.text || ""))}</p>
+        ${extras.map((e) => `<div class="lr-extra"><b>${escapeHtml(e.name)}</b>${escapeHtml(cleanText(e.text || ""))}</div>`).join("")}
+      </div>
+    </div>
+
+    ${renderSections(r.sections)}
+  `;
+}
+
 export function renderResult(result, options = {}) {
   if (!result) return "";
   const tech = result.technique;
@@ -429,6 +511,7 @@ export function renderResult(result, options = {}) {
   else if (tech === "liuyao") visual = renderLiuyaoVisual(result);
   else if (tech === "xingming") visual = renderXingmingVisual(result);
   else if (tech === "hepan") visual = renderHepanVisual(result);
+  else if (tech === "daliuren") visual = renderDaliurenVisual(result);
   return `${visual}${renderAiPanel(options.readingId, options.aiText || "", !!options.configured)}`;
 }
 

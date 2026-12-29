@@ -81,6 +81,7 @@ CHAT_DOMAIN_TERMS = [
     "驿马", "华盖", "羊刃", "文昌", "纳音", "格局", "日主", "月令", "藏干", "三才", "五格",
     "姓名", "体用", "卦象", "本卦", "变卦", "动爻", "世应", "六亲", "六神",
     "合盘", "合婚", "夫妻宫", "配偶宫", "配偶星", "日支",
+    "六壬", "月将", "天地盘", "四课", "三传", "发用", "课体", "天将", "贵人", "空亡", "遁干", "涉害", "昴星",
 ]
 
 
@@ -146,7 +147,9 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
         add_reading(db.get_reading(int(m.group(1))))
 
     tech_hint = None
-    if any(k in content for k in ("梅花", "起卦", "梅花易数")):
+    if any(k in content for k in ("六壬", "四课", "三传", "月将", "课体")):
+        tech_hint = "daliuren"
+    elif any(k in content for k in ("梅花", "起卦", "梅花易数")):
         tech_hint = "meihua"
     elif any(k in content for k in ("六爻", "摇卦", "铜钱")):
         tech_hint = "liuyao"
@@ -195,7 +198,7 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
             terms.append(m.group(0))
 
     explicit_library = any(k in content for k in (
-        "典籍", "古籍", "原文", "书中", "查书", "穷通宝鉴", "滴天髓", "三命通会", "千里命稿", "皇极经世",
+        "典籍", "古籍", "原文", "书中", "查书", "穷通宝鉴", "滴天髓", "三命通会", "千里命稿", "皇极经世", "六壬大全",
     ))
     if focus_bazi:
         tiaohou_title = (focus_bazi.get("tiaohou") or {}).get("title") or ""
@@ -603,7 +606,7 @@ async def chat_send(session_id: int, request: Request):
             context_text = engine.result_context(res)
         except Exception:
             context_text = ""
-    elif technique in ("meihua", "liuyao"):
+    elif technique in ("meihua", "liuyao", "daliuren"):
         context_text = "用户正在以" + engine.TECHNIQUE_LABELS.get(technique, technique) + "方式问事。如用户给出数字或具体问题，可结合卦理进行推演并说明方法。"
     resource_text = engine.build_resource_context(resources)
 

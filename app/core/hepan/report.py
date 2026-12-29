@@ -61,7 +61,7 @@ def _tips(a: dict[str, Any], b: dict[str, Any], wuxing: dict[str, Any], relation
     elif relation_type == "朋友":
         tips.append("朋友相处宜保持分寸与互助边界，不必过度绑定，也不必以命理判定缘分深浅。")
     else:
-        tips.append("相处之道在于坦诚沟通、尊重差异与共同承担，合盘仅提供传统文化视角的参考。")
+        tips.append("相处之道在于坦诚沟通、尊重差异与共同承担。")
     return tips
 
 
@@ -81,7 +81,6 @@ def build_sections(
     overview = (
         f"{scoring.get('summary', '')}{dims_text}。"
         f"本次合盘类型为{relation_type}，重点观察五行互补、日主十神、四柱合冲、日支宫位与当前运势节奏。"
-        "合盘结论属于传统文化视角，仅供理解彼此差异与相处模式，不应替代现实中的沟通与选择。"
     )
 
     chart_text = (

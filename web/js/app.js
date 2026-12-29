@@ -23,16 +23,17 @@ const state = {
   library: { books: [], book: "全部", query: "", results: null, loading: false },
   chat: { currentId: null, messages: [], technique: "bazi", profileId: null, sending: false },
   liuyao: { coins: [], sums: [], busy: false },
-  lastInputs: { bazi: null, meihua: null, liuyao: null, xingming: null, hepan: null },
+  lastInputs: { bazi: null, meihua: null, liuyao: null, xingming: null, hepan: null, daliuren: null },
 };
 
 const ROUTE_META = {
   home: ["推演台", "观象知几，演数明理"],
   chat: ["对话问命", "与玄枢自然交谈，随时推演"],
   workspace: ["快速推演", "公式化排盘，几息之间得见纲要"],
+  advanced: ["高级推演", "月将加时，天地盘上观课体"],
   profiles: ["命例档案", "保存命主信息，随时起盘问命"],
   records: ["推演记录", "回看每一次推演与解读"],
-  library: ["典籍阁", "检索五部命理典籍原文"],
+  library: ["典籍阁", "检索六部命理典籍原文"],
   settings: ["接口设置", "接入自定义大模型服务"],
 };
 
@@ -144,10 +145,16 @@ async function boot() {
 
 function onRoute() {
   const { route, params } = parseHash();
-  state.route = ["home", "chat", "workspace", "profiles", "records", "library", "settings"].includes(route) ? route : "home";
-  if (state.route === "workspace" && params.get("tech")) {
+  state.route = ["home", "chat", "workspace", "advanced", "profiles", "records", "library", "settings"].includes(route) ? route : "home";
+  if ((state.route === "workspace" || state.route === "advanced") && params.get("tech")) {
     const t = params.get("tech");
     if (TECH_META[t]) state.technique = t;
+  }
+  if (state.route === "workspace" && TECH_META[state.technique]?.advanced) {
+    state.technique = Object.keys(TECH_META).find((id) => !TECH_META[id].advanced) || "bazi";
+  }
+  if (state.route === "advanced" && !TECH_META[state.technique]?.advanced) {
+    state.technique = Object.keys(TECH_META).find((id) => TECH_META[id].advanced) || "daliuren";
   }
   if (state.route === "workspace" && params.get("profile")) {
     state.pendingProfileId = Number(params.get("profile"));
@@ -157,7 +164,7 @@ function onRoute() {
     state.chat.currentId = null;
     state.chat.messages = [];
   }
-  if (state.route !== "workspace") {
+  if (state.route !== "workspace" && state.route !== "advanced") {
     state.pendingProfileId = null;
     state.currentReading = null;
   } else if (state.currentReading && state.currentReading.technique !== state.technique) {
@@ -177,6 +184,7 @@ function renderRoute() {
   view.style.animation = "";
   if (state.route === "home") renderHome(view);
   else if (state.route === "workspace") renderWorkspace(view);
+  else if (state.route === "advanced") renderAdvanced(view);
   else if (state.route === "chat") renderChat(view);
   else if (state.route === "profiles") renderProfiles(view);
   else if (state.route === "records") renderRecords(view);
@@ -229,7 +237,7 @@ function renderHome(view) {
       <div class="hero-left">
         <span class="hero-eyebrow">周易命理 智能推演</span>
         <h2>一纸命盘<br>观<span class="accent">天地气机</span></h2>
-        <p class="hero-desc">融汇穷通宝鉴、滴天髓、三命通会、千里命稿与皇极经世书，既可公式化快速排盘，也可与玄枢自然对话，于五行生克之间观照自身。</p>
+        <p class="hero-desc">融汇穷通宝鉴、滴天髓、三命通会、千里命稿、皇极经世书与六壬大全，既可公式化快速排盘，也可与玄枢自然对话，于五行生克之间观照自身。</p>
         <div class="hero-actions">
           <button class="btn btn-primary btn-lg" id="hero-chat">${icon("chat")}开始对话问命</button>
           <button class="btn btn-ghost btn-lg" id="hero-workspace">${icon("bagua")}快速排盘</button>
@@ -257,7 +265,7 @@ function renderHome(view) {
       </div>
     </div>
     <div class="tech-grid">
-      ${techniques.map((t, i) => `
+      ${techniques.filter((t) => !TECH_META[t.id]?.advanced).map((t, i) => `
         <article class="tech-card" data-tech="${t.id}" style="animation-delay:${i * 0.06}s">
           <div class="tech-icon">${icon(techIcon(t.id))}</div>
           <h3>${escapeHtml(t.name)}</h3>
@@ -266,6 +274,23 @@ function renderHome(view) {
           <div class="tech-go">进入推演 ${icon("arrow")}</div>
         </article>`).join("")}
     </div>
+    ${techniques.some((t) => TECH_META[t.id]?.advanced) ? `
+    <div class="section-head" style="margin-top:36px">
+      <div>
+        <h2>高级推演</h2>
+        <p>三式绝学，起课布将，观事之成败吉凶</p>
+      </div>
+    </div>
+    <div class="tech-grid tech-grid-advanced">
+      ${techniques.filter((t) => TECH_META[t.id]?.advanced).map((t, i) => `
+        <article class="tech-card tech-card-advanced" data-tech="${t.id}" style="animation-delay:${i * 0.06}s">
+          <div class="tech-icon">${icon(techIcon(t.id))}</div>
+          <h3>${escapeHtml(t.name)}</h3>
+          <div class="tech-short">${escapeHtml(t.short)}</div>
+          <p>${escapeHtml(t.desc)}</p>
+          <div class="tech-go">进入推演 ${icon("arrow")}</div>
+        </article>`).join("")}
+    </div>` : ""}
 
     <div class="home-lower" style="margin-top:30px">
       <div>
@@ -299,7 +324,7 @@ function renderHome(view) {
   $("#home-all-records").addEventListener("click", () => navigate("records"));
   $("#home-manage-profiles")?.addEventListener("click", () => navigate("profiles"));
   $("#home-new-profile")?.addEventListener("click", () => { navigate("profiles"); setTimeout(() => openProfileModal(null), 80); });
-  $$(".tech-card", view).forEach((card) => card.addEventListener("click", () => navigate("workspace", { tech: card.dataset.tech })));
+  $$(".tech-card", view).forEach((card) => card.addEventListener("click", () => navigate(TECH_META[card.dataset.tech]?.advanced ? "advanced" : "workspace", { tech: card.dataset.tech })));
   $$("#home-profiles .profile-chip", view).forEach((chip) => chip.addEventListener("click", () => {
     state.pendingProfileId = Number(chip.dataset.profile);
     navigate("workspace", { tech: "bazi", profile: chip.dataset.profile });
@@ -340,7 +365,7 @@ function renderWorkspace(view) {
   const meta = TECH_META[tech];
   view.innerHTML = `
     <div class="tech-tabs">
-      ${Object.entries(TECH_META).map(([id, m]) => `
+      ${Object.entries(TECH_META).filter(([id, m]) => !m.advanced).map(([id, m]) => `
         <button class="tech-tab ${id === tech ? "active" : ""}" data-tech="${id}">${icon(m.icon)}${escapeHtml(m.name)}</button>`).join("")}
     </div>
     <div class="workspace-grid">
@@ -353,6 +378,29 @@ function renderWorkspace(view) {
     state.technique = b.dataset.tech;
     state.currentReading = null;
     navigate("workspace", { tech: b.dataset.tech });
+  }));
+  renderForm();
+  renderWorkspaceResult();
+}
+
+function renderAdvanced(view) {
+  const tech = state.technique;
+  const meta = TECH_META[tech];
+  view.innerHTML = `
+    <div class="tech-tabs">
+      ${Object.entries(TECH_META).filter(([id, m]) => m.advanced).map(([id, m]) => `
+        <button class="tech-tab ${id === tech ? "active" : ""}" data-tech="${id}">${icon(m.icon)}${escapeHtml(m.name)}</button>`).join("")}
+    </div>
+    <div class="workspace-grid">
+      <div class="paper-card form-card" id="form-card"></div>
+      <div class="result-panel" id="result-panel"></div>
+    </div>
+  `;
+  hydrateIcons(view);
+  $$(".tech-tab", view).forEach((b) => b.addEventListener("click", () => {
+    state.technique = b.dataset.tech;
+    state.currentReading = null;
+    navigate("advanced", { tech: b.dataset.tech });
   }));
   renderForm();
   renderWorkspaceResult();
@@ -372,13 +420,14 @@ function renderWorkspaceResult() {
   } else {
     const tech = state.technique;
     const meta = TECH_META[tech];
-    const emptySeal = { bazi: "命", meihua: "易", liuyao: "卦", xingming: "名", hepan: "合" }[tech] || "玄";
+    const emptySeal = { bazi: "命", meihua: "易", liuyao: "卦", xingming: "名", hepan: "合", daliuren: "壬" }[tech] || "玄";
     const emptyDesc = {
       bazi: "填写出生信息或从命例档案导入，排定四柱，观五行旺衰与调候喜用。",
       meihua: "写下所问之事，以数字或时间起卦，分明体用互变。",
       liuyao: "静心默念所问之事，投掷三枚铜钱六次，成卦后以纳甲六亲断之。",
       xingming: "输入姓名，依康熙笔画定五格，合三才五行与八十一数理。",
       hepan: "从命例档案任选两位命主，合参五行互补、日主十神、四柱合冲、日支宫位与运势节奏。",
+      daliuren: "写下所问之事与起课时间，以月将加时布天地盘，立四课取三传，布十二天将定课体。",
     }[tech] || "";
     panel.innerHTML = `
       <div class="paper-card empty" style="padding:64px 24px">
@@ -401,6 +450,7 @@ function renderForm() {
   else if (tech === "meihua") renderMeihuaForm(box);
   else if (tech === "liuyao") renderLiuyaoForm(box);
   else if (tech === "hepan") renderHepanForm(box);
+  else if (tech === "daliuren") renderDaliurenForm(box);
   else renderXingmingForm(box);
 }
 
@@ -694,9 +744,47 @@ function renderXingmingForm(box) {
   });
 }
 
+function nowLocalValue() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function renderDaliurenForm(box) {
+  const last = state.lastInputs.daliuren || { question: "", datetime: "" };
+  box.innerHTML = `
+    <h2>大六壬问卦</h2>
+    <p class="form-desc">以起课之时定月将贵神，月将加时布天地盘，立四课取三传，依九宗门定课体，观事之吉凶成败。</p>
+    <div class="field">
+      <label>所问之事</label>
+      <textarea class="textarea" id="lr-question" placeholder="例如 此次合作能否达成">${escapeHtml(last.question || "")}</textarea>
+    </div>
+    <div class="field">
+      <label>起课时间</label>
+      <div class="datetime-row">
+        <input class="input" type="datetime-local" id="lr-datetime" value="${escapeHtml(last.datetime || nowLocalValue())}" />
+        <button type="button" class="btn btn-ghost btn-sm" id="lr-now" title="取当前时刻">${icon("refresh")}此刻</button>
+      </div>
+      <span class="hint">以所填时刻的月将与时辰起课，时辰分界以整点为准。</span>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" id="lr-submit">${icon("compass")}起课推演</button>
+    </div>
+  `;
+  hydrateIcons(box);
+  $("#lr-now", box).addEventListener("click", () => { $("#lr-datetime", box).value = nowLocalValue(); });
+  $("#lr-submit", box).addEventListener("click", async () => {
+    const question = $("#lr-question", box).value.trim() || "未说明所问之事";
+    const datetime = $("#lr-datetime", box).value;
+    if (!datetime) { toast("请填写起课时间", "err"); return; }
+    state.lastInputs.daliuren = { question, datetime };
+    await submitReading("daliuren", { question, datetime }, null);
+  });
+}
+
 async function submitReading(technique, payload, profileId) {
   const panel = $("#result-panel");
-  const btnId = { bazi: "bazi", meihua: "mh", liuyao: "ly", xingming: "xm", hepan: "hp" }[technique] || technique;
+  const btnId = { bazi: "bazi", meihua: "mh", liuyao: "ly", xingming: "xm", hepan: "hp", daliuren: "lr" }[technique] || technique;
   const submitBtn = $(`#${btnId}-submit`);
   if (submitBtn) submitBtn.disabled = true;
   if (panel) panel.innerHTML = `<div class="paper-card empty" style="padding:60px 20px"><span class="spinner"></span><h3>正在推演</h3><p>排布干支，参详五行，请稍候</p></div>`;
@@ -864,7 +952,7 @@ function renderChatBody() {
       <div class="chat-welcome">
         <div class="cw-seal">玄</div>
         <h2>玄枢在此，静候君问</h2>
-        <p>可问流年运势、事业财运、心性天赋，也可直接写下出生年月日时，让玄枢为你起盘细谈。推演属传统文化视角，仅供参考。</p>
+        <p>可问流年运势、事业财运、心性天赋，也可直接写下出生年月日时，让玄枢为你起盘细谈。</p>
         <div class="suggestions">
           <button class="suggestion">帮我看看今年的整体运势</button>
           <button class="suggestion">我的性格与天赋在哪里</button>
@@ -1217,7 +1305,7 @@ function openProfileModal(profile) {
 /* ================= Records ================= */
 
 function renderRecords(view) {
-  const filters = [["all", "全部"], ["bazi", "八字命盘"], ["meihua", "梅花易数"], ["liuyao", "六爻问卦"], ["xingming", "姓名五格"], ["hepan", "合盘分析"]];
+  const filters = [["all", "全部"], ["bazi", "八字命盘"], ["meihua", "梅花易数"], ["liuyao", "六爻问卦"], ["xingming", "姓名五格"], ["hepan", "合盘分析"], ["daliuren", "大六壬问卦"]];
   view.innerHTML = `
     <div class="page-head">
       <div>
@@ -1337,7 +1425,7 @@ function renderLibrary(view) {
     <div class="page-head">
       <div>
         <h2>典籍阁</h2>
-        <p>五部命理典籍原文在库，可随时检索参详</p>
+        <p>${books.length || "六"}部命理典籍原文在库，可随时检索参详</p>
       </div>
     </div>
     <div class="book-grid">
@@ -1382,7 +1470,7 @@ function renderLibraryResults() {
     return;
   }
   if (lib.results === null) {
-    box.innerHTML = `<div class="paper-card empty"><div class="empty-seal">典</div><h3>检索典籍原文</h3><p>输入关键词即可在五部典籍中查找原文段落。可点击上方书卡限定检索范围，再配合八字命盘与玄枢对话参详。</p></div>`;
+    box.innerHTML = `<div class="paper-card empty"><div class="empty-seal">典</div><h3>检索典籍原文</h3><p>输入关键词即可在全部典籍中查找原文段落。可点击上方书卡限定检索范围，再配合八字命盘与玄枢对话参详。</p></div>`;
     return;
   }
   if (!lib.results.length) {
@@ -1479,7 +1567,6 @@ function renderSettings(view) {
             <li>接口需兼容 OpenAI 的对话补全格式，支持流式返回时体验更佳。</li>
             <li>所有命例、对话、推演记录与密钥均保存在本地 data 目录的数据库中。</li>
             <li>输出文本会自动净化，去除间隔号、斜杠、括号说明与破折号，保持行文干净。</li>
-            <li>命理推演属于传统文化体验，请理性看待，重要决定结合实际审慎判断。</li>
           </ul>
           <div class="stat-row">
             <div class="stat-box"><b>${stats.profiles || 0}</b><span>命例档案</span></div>

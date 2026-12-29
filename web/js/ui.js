@@ -216,4 +216,5 @@ export const TECH_META = {
   liuyao: { name: "六爻问卦", short: "纳甲断事", icon: "coin" },
   xingming: { name: "姓名五格", short: "数理析名", icon: "name" },
   hepan: { name: "合盘分析", short: "双人合参", icon: "link" },
+  daliuren: { name: "大六壬问卦", short: "月将加时", icon: "compass", advanced: true },
 };

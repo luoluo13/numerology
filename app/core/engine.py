@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from ..textutil import sanitize_text
-from . import bazi, hepan, liuyao, meihua, xingming
+from . import bazi, daliuren, hepan, liuyao, meihua, xingming
 
 TECHNIQUE_LABELS = {
     "bazi": "八字命盘",
@@ -13,6 +13,7 @@ TECHNIQUE_LABELS = {
     "liuyao": "六爻问卦",
     "xingming": "姓名五格",
     "hepan": "双人合盘",
+    "daliuren": "大六壬问卦",
 }
 
 
@@ -27,6 +28,8 @@ def calculate(technique: str, payload: dict[str, Any]) -> dict[str, Any]:
         return xingming.calculate(payload)
     if technique == "hepan":
         return hepan.calculate(payload)
+    if technique == "daliuren":
+        return daliuren.calculate(payload)
     raise ValueError(f"暂不支持该推演方式：{technique}")
 
 
@@ -44,6 +47,8 @@ def reading_title(technique: str, payload: dict[str, Any], result: dict[str, Any
         return f"梅花问占 {result.get('ben', {}).get('name', '')} {question}".strip()
     if technique == "liuyao":
         return f"六爻问占 {result.get('ben', {}).get('name', '')} {question}".strip()
+    if technique == "daliuren":
+        return f"六壬课 {result.get('keti', {}).get('name', '')} {question}".strip()
     return f"{TECHNIQUE_LABELS.get(technique, technique)}推演"
 
 
@@ -104,6 +109,29 @@ def result_context(result: dict[str, Any]) -> str:
             f"用神 {result['yong_shen']['liuqin']} {result['yong_shen']['line']['stem']}{result['yong_shen']['line']['branch']}{result['yong_shen']['element']} 月令状态 {result['yong_shen']['state']}",
             f"六爻 {lines_txt}",
             f"总体吉凶 {result['fortune']}",
+        ])
+    if tech == "daliuren":
+        ke_txt = "；".join(
+            f"第{k['idx']}课 {k['top']}乘{k['jiang']}加{'日干' if k['stem'] else k['bottom']} {k['rel']}"
+            for k in result["ke"]
+        )
+        chuan_txt = "；".join(
+            f"{c['label']}{c['branch']}乘{c['jiang']} 遁干{c['dun'] or '无'} {c['state']} 六亲{c['qin']}"
+            + (" 空亡" if c["kong"] else "")
+            for c in result["chuan"]
+        )
+        extra = "、".join(x["name"] for x in result.get("extra_keti", [])) or "无"
+        return "\n".join([
+            f"所问 {result.get('question')}",
+            f"起课 {result['time']['text']} 日干支 {result['time']['day_gz']} 时辰 {result['time']['hour_gz']} {result['daynight']}占",
+            f"月将 {result['yuejiang']['name']} 自{result['yuejiang']['term']}后 旬首 {result['xun']['head']} 空亡 {''.join(result['xun']['kong'])}",
+            f"贵人 昼贵{result['guiren']['day']} 夜贵{result['guiren']['night']} 用{result['guiren']['used']} 临{result['guiren']['ground']} {result['guiren']['direction']}",
+            f"天地盘 {' '.join(g + '上' + t for g, t in result['tianpan'].items())}",
+            f"四课 {ke_txt}",
+            f"课体 {result['keti']['name']} 兼格 {extra}",
+            f"三传 {chuan_txt}",
+            f"取课法则 {result['keti']['rule']}",
+            f"总体吉凶 {result['fortune']} 得分 {result['fortune_score']}",
         ])
     if tech == "xingming":
         grids = "；".join(
@@ -406,6 +434,14 @@ def offline_reply(question: str, profile: dict[str, Any] | None, technique: str)
         return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
     if technique == "liuyao":
         res = liuyao.calculate({"question": q, "gender": (profile or {}).get("gender", "")})
+        return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
+    if technique == "daliuren":
+        payload = {"question": q}
+        m = re.search(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?\s*(\d{1,2})[:时](\d{1,2})?", q)
+        if m:
+            y, mo, dd, hh, mi = (int(x) for x in m.groups())
+            payload["datetime"] = datetime(y, mo, dd, hh, mi).strftime("%Y-%m-%d %H:%M")
+        res = daliuren.calculate(payload)
         return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
     if technique == "xingming":
         name = ""
