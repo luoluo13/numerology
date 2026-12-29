@@ -156,7 +156,7 @@ function onRoute() {
   if (state.route === "advanced" && !TECH_META[state.technique]?.advanced) {
     state.technique = Object.keys(TECH_META).find((id) => TECH_META[id].advanced) || "daliuren";
   }
-  if (state.route === "workspace" && params.get("profile")) {
+  if ((state.route === "workspace" || state.route === "advanced") && params.get("profile")) {
     state.pendingProfileId = Number(params.get("profile"));
   }
   if (state.route === "chat" && params.get("profile")) {
@@ -752,34 +752,144 @@ function nowLocalValue() {
 }
 
 function renderDaliurenForm(box) {
-  const last = state.lastInputs.daliuren || { question: "", datetime: "" };
+  const pre = state.pendingProfileId ? state.profiles.find((p) => p.id === state.pendingProfileId) : null;
+  const last = state.lastInputs.daliuren || {};
+  const branches = ["子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"];
+  const generals = [["子", "神后"], ["丑", "大吉"], ["寅", "功曹"], ["卯", "太冲"], ["辰", "天罡"], ["巳", "太乙"], ["午", "胜光"], ["未", "小吉"], ["申", "传送"], ["酉", "从魁"], ["戌", "河魁"], ["亥", "登明"]];
+  const topics = ["求财", "事业官禄", "婚姻感情", "考试文书", "疾病健康", "词讼官非", "出行迁移", "行人走失", "失物寻找", "家宅田产", "天时", "谒贵求职", "胎产"];
+  const gender = pre ? pre.gender : (last.gender || "男");
+  const birthYear = pre ? String(pre.birth_datetime || "").slice(0, 4) : (last.birth_year || "");
+  let selectedProfile = pre ? pre.id : null;
+  let birthDatetime = pre ? (pre.birth_datetime || "") : (last.birth_datetime || "");
   box.innerHTML = `
     <h2>大六壬问卦</h2>
-    <p class="form-desc">以起课之时定月将贵神，月将加时布天地盘，立四课取三传，依九宗门定课体，观事之吉凶成败。</p>
+    <p class="form-desc">以问事时间定四柱，占时定时辰，月将加时布天地盘，立四课取三传，依九宗门定课体，并参本命行年、类神用神与外应断事。</p>
+    <div class="field">
+      <label>从命例档案导入（用于本命行年）</label>
+      <select class="select" id="lr-profile">${profileOptions(pre ? pre.id : null)}</select>
+    </div>
     <div class="field">
       <label>所问之事</label>
       <textarea class="textarea" id="lr-question" placeholder="例如 此次合作能否达成">${escapeHtml(last.question || "")}</textarea>
     </div>
     <div class="field">
-      <label>起课时间</label>
+      <label>占事类别（用于取类神用神）</label>
+      <select class="select" id="lr-topic">
+        <option value="">自动识别</option>
+        ${topics.map((t) => `<option value="${t}" ${last.topic === t ? "selected" : ""}>${t}</option>`).join("")}
+      </select>
+    </div>
+    <div class="field">
+      <label>问事时间</label>
       <div class="datetime-row">
         <input class="input" type="datetime-local" id="lr-datetime" value="${escapeHtml(last.datetime || nowLocalValue())}" />
         <button type="button" class="btn btn-ghost btn-sm" id="lr-now" title="取当前时刻">${icon("refresh")}此刻</button>
       </div>
-      <span class="hint">以所填时刻的月将与时辰起课，时辰分界以整点为准。</span>
+      <span class="hint">以所填时刻排年月日时四柱并定月将，时辰以整点分界。</span>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label>占时（时辰地支）</label>
+        <select class="select" id="lr-hour">
+          <option value="">自动按问事时间</option>
+          ${branches.map((b) => `<option value="${b}" ${last.hour_branch === b ? "selected" : ""}>${b}时</option>`).join("")}
+        </select>
+      </div>
+      <div class="field">
+        <label>月将（由节气定）</label>
+        <select class="select" id="lr-month-general">
+          <option value="">自动按节气</option>
+          ${generals.map(([b, n]) => `<option value="${b}" ${last.month_general === b ? "selected" : ""}>${b} ${n}</option>`).join("")}
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label>昼夜（定贵人顺逆）</label>
+      <select class="select" id="lr-daynight">
+        <option value="">自动按占时</option>
+        <option value="昼" ${last.daynight === "昼" ? "selected" : ""}>昼占</option>
+        <option value="夜" ${last.daynight === "夜" ? "selected" : ""}>夜占</option>
+      </select>
+      <span class="hint">卯至申为昼，酉至寅为夜；可据实际天时手动指定。</span>
+    </div>
+    <div class="field">
+      <label>本命信息（选填，用于本命与行年参看）</label>
+      <div class="row">
+        <div class="field">
+          <label>出生年份或年干支</label>
+          <input class="input" id="lr-birth-year" placeholder="如 1990 或 庚午" value="${escapeHtml(birthYear)}" />
+        </div>
+        <div class="field">
+          <label>性别</label>
+          <div class="segmented" id="lr-gender">
+            <button type="button" data-val="男" class="${gender === "男" ? "active" : ""}">男</button>
+            <button type="button" data-val="女" class="${gender === "女" ? "active" : ""}">女</button>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>本命（选填，如 午 或 庚午）</label>
+          <input class="input" id="lr-benming" placeholder="仅知本命时填写" value="${escapeHtml(last.benming || "")}" />
+        </div>
+        <div class="field">
+          <label>行年（选填，如 寅 或 甲寅）</label>
+          <input class="input" id="lr-xingnian" placeholder="仅知行年时填写" value="${escapeHtml(last.xingnian || "")}" />
+        </div>
+      </div>
+      <span class="hint">有出生年份与性别可自动推本命与行年；无法推算时可直接填写本命或行年。男行年一岁起丙寅顺行，女行年一岁起壬申逆行。</span>
+    </div>
+    <div class="field">
+      <label>外应（可选，辅助）</label>
+      <textarea class="textarea" id="lr-waijing" placeholder="如 起课时见喜鹊飞过，或闻钟声">${escapeHtml(last.waijing || "")}</textarea>
+      <span class="hint">外应只作旁证，正断仍以四课三传为本。</span>
     </div>
     <div class="form-actions">
       <button class="btn btn-primary" id="lr-submit">${icon("compass")}起课推演</button>
     </div>
   `;
   hydrateIcons(box);
+  const genderBox = $("#lr-gender", box);
+  $$("button", genderBox).forEach((b) => b.addEventListener("click", () => {
+    $$("button", genderBox).forEach((x) => x.classList.remove("active"));
+    b.classList.add("active");
+  }));
+  $("#lr-profile", box).addEventListener("change", (e) => {
+    const id = Number(e.target.value);
+    selectedProfile = id || null;
+    const p = state.profiles.find((x) => x.id === id);
+    if (p) {
+      $("#lr-birth-year", box).value = String(p.birth_datetime || "").slice(0, 4);
+      $("#lr-benming", box).value = "";
+      $("#lr-xingnian", box).value = "";
+      birthDatetime = p.birth_datetime || "";
+      $$("button", genderBox).forEach((x) => x.classList.toggle("active", x.dataset.val === p.gender));
+    } else {
+      birthDatetime = "";
+    }
+  });
+  $("#lr-birth-year", box).addEventListener("input", () => { birthDatetime = ""; });
   $("#lr-now", box).addEventListener("click", () => { $("#lr-datetime", box).value = nowLocalValue(); });
   $("#lr-submit", box).addEventListener("click", async () => {
     const question = $("#lr-question", box).value.trim() || "未说明所问之事";
     const datetime = $("#lr-datetime", box).value;
-    if (!datetime) { toast("请填写起课时间", "err"); return; }
-    state.lastInputs.daliuren = { question, datetime };
-    await submitReading("daliuren", { question, datetime }, null);
+    if (!datetime) { toast("请填写问事时间", "err"); return; }
+    const payload = {
+      question,
+      datetime,
+      topic: $("#lr-topic", box).value,
+      hour_branch: $("#lr-hour", box).value,
+      month_general: $("#lr-month-general", box).value,
+      daynight: $("#lr-daynight", box).value,
+      birth_year: $("#lr-birth-year", box).value.trim(),
+      benming: $("#lr-benming", box).value.trim(),
+      xingnian: $("#lr-xingnian", box).value.trim(),
+      gender: $("button.active", genderBox)?.dataset.val || "男",
+      waijing: $("#lr-waijing", box).value.trim(),
+    };
+    if (birthDatetime) payload.birth_datetime = birthDatetime;
+    state.lastInputs.daliuren = payload;
+    await submitReading("daliuren", payload, selectedProfile);
   });
 }
 
@@ -857,29 +967,74 @@ function renderZiweiForm(box) {
 }
 
 function renderQimenForm(box) {
-  const last = state.lastInputs.qimen || { question: "", datetime: "", method: "zhirun" };
+  const pre = state.pendingProfileId ? state.profiles.find((p) => p.id === state.pendingProfileId) : null;
+  const last = state.lastInputs.qimen || {};
   const method = last.method || "zhirun";
+  const branches = ["子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"];
+  const topics = ["求财", "合作合伙", "事业官禄", "谒贵求人", "胎产子女", "婚姻感情", "考试文书", "出行迁移", "疾病健康", "词讼官非", "失物寻人", "家宅田产", "天时"];
+  const dirs = ["东", "东南", "南", "西南", "西", "西北", "北", "东北"];
+  const birthYear = pre ? String(pre.birth_datetime || "").slice(0, 4) : (last.birth_year || "");
+  let selectedProfile = pre ? pre.id : null;
+  let birthDatetime = pre ? (pre.birth_datetime || "") : (last.birth_datetime || "");
   box.innerHTML = `
     <h2>奇门遁甲起局</h2>
-    <p class="form-desc">时家转盘奇门，依节气与日干支符头定阴阳遁局，布地盘三奇六仪、天盘九星、八门八神，参九宫格局与用神断事。</p>
+    <p class="form-desc">时家转盘奇门，以问事时间与占时排四柱，依节气三元定阴阳遁局，布三奇六仪、九星八门八神，参本命年干、方位与用神断事。</p>
+    <div class="field">
+      <label>从命例档案导入（用于本命年干）</label>
+      <select class="select" id="qm-profile">${profileOptions(pre ? pre.id : null)}</select>
+    </div>
     <div class="field">
       <label>所问之事</label>
       <textarea class="textarea" id="qm-question" placeholder="例如 此次合作能否达成">${escapeHtml(last.question || "")}</textarea>
     </div>
     <div class="field">
-      <label>起局时间</label>
+      <label>占事类别（用于取用神）</label>
+      <select class="select" id="qm-topic">
+        <option value="">自动识别</option>
+        ${topics.map((t) => `<option value="${t}" ${last.topic === t ? "selected" : ""}>${t}</option>`).join("")}
+      </select>
+    </div>
+    <div class="field">
+      <label>问事时间</label>
       <div class="datetime-row">
         <input class="input" type="datetime-local" id="qm-datetime" value="${escapeHtml(last.datetime || nowLocalValue())}" />
         <button type="button" class="btn btn-ghost btn-sm" id="qm-now" title="取当前时刻">${icon("refresh")}此刻</button>
       </div>
       <span class="hint">以北京时间起局，二十三时后按次日子时论。置闰法依超神接气置闰，拆补法依实际交节换局。</span>
     </div>
-    <div class="field">
-      <label>定局方法</label>
-      <div class="segmented" id="qm-method">
-        <button type="button" data-val="zhirun" class="${method === "zhirun" ? "active" : ""}">置闰法</button>
-        <button type="button" data-val="chaibu" class="${method === "chaibu" ? "active" : ""}">拆补法</button>
+    <div class="row">
+      <div class="field">
+        <label>占时（时辰地支）</label>
+        <select class="select" id="qm-hour">
+          <option value="">自动按问事时间</option>
+          ${branches.map((b) => `<option value="${b}" ${last.hour_branch === b ? "selected" : ""}>${b}时</option>`).join("")}
+        </select>
       </div>
+      <div class="field">
+        <label>定局方法</label>
+        <div class="segmented" id="qm-method">
+          <button type="button" data-val="zhirun" class="${method === "zhirun" ? "active" : ""}">置闰法</button>
+          <button type="button" data-val="chaibu" class="${method === "chaibu" ? "active" : ""}">拆补法</button>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <label>本命信息（选填，用于本命年干落宫参看）</label>
+      <input class="input" id="qm-birth-year" placeholder="出生年份、年干支或年干，如 1990、庚午、庚" value="${escapeHtml(birthYear)}" />
+      <span class="hint">年干为命，甲年按旬首遁六仪取宫；导入档案将带入出生时间。</span>
+    </div>
+    <div class="field">
+      <label>方位（可选，辅助）</label>
+      <select class="select" id="qm-direction">
+        <option value="">不指定</option>
+        ${dirs.map((d) => `<option value="${d}" ${last.direction === d ? "selected" : ""}>${d}方</option>`).join("")}
+      </select>
+      <span class="hint">可填所往之方或来人方位，作旁证参看。</span>
+    </div>
+    <div class="field">
+      <label>外应（可选，辅助）</label>
+      <textarea class="textarea" id="qm-waijing" placeholder="如 起局时见鸟鸣，或闻人笑语">${escapeHtml(last.waijing || "")}</textarea>
+      <span class="hint">方位与外应只作旁证，正断仍以九宫格局与用神为主。</span>
     </div>
     <div class="form-actions">
       <button class="btn btn-primary" id="qm-submit">${icon("grid")}排局推演</button>
@@ -891,15 +1046,38 @@ function renderQimenForm(box) {
     $$("button", methodBox).forEach((x) => x.classList.remove("active"));
     b.classList.add("active");
   }));
+  $("#qm-profile", box).addEventListener("change", (e) => {
+    const id = Number(e.target.value);
+    selectedProfile = id || null;
+    const p = state.profiles.find((x) => x.id === id);
+    if (p) {
+      $("#qm-birth-year", box).value = String(p.birth_datetime || "").slice(0, 4);
+      birthDatetime = p.birth_datetime || "";
+    } else {
+      birthDatetime = "";
+    }
+  });
+  $("#qm-birth-year", box).addEventListener("input", () => { birthDatetime = ""; });
   $("#qm-now", box).addEventListener("click", () => { $("#qm-datetime", box).value = nowLocalValue(); });
   $("#qm-submit", box).addEventListener("click", async () => {
     const question = $("#qm-question", box).value.trim() || "未说明所问之事";
     const datetime = $("#qm-datetime", box).value;
     if (!datetime) { toast("请填写起局时间", "err"); return; }
     const methodVal = $("button.active", methodBox)?.dataset.val || "zhirun";
-    const payload = { question, datetime, method: methodVal };
+    const payload = {
+      question,
+      datetime,
+      topic: $("#qm-topic", box).value,
+      hour_branch: $("#qm-hour", box).value,
+      method: methodVal,
+      direction: $("#qm-direction", box).value,
+      waijing: $("#qm-waijing", box).value.trim(),
+    };
+    const qmBirth = $("#qm-birth-year", box).value.trim();
+    if (qmBirth) payload.birth_year = qmBirth;
+    if (birthDatetime) payload.birth_datetime = birthDatetime;
     state.lastInputs.qimen = payload;
-    await submitReading("qimen", payload, null);
+    await submitReading("qimen", payload, selectedProfile);
   });
 }
 

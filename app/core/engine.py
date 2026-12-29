@@ -131,18 +131,41 @@ def result_context(result: dict[str, Any]) -> str:
             for c in result["chuan"]
         )
         extra = "、".join(x["name"] for x in result.get("extra_keti", [])) or "无"
-        return "\n".join([
+        time_info = result.get("time", {})
+        yj = result.get("yuejiang", {})
+        guiren = result.get("guiren", {})
+        xun = result.get("xun", {})
+        pillars_txt = time_info.get("pillars_text") or " ".join(
+            f"{label}{time_info.get(key, '')}" for label, key in (("年", "year_gz"), ("月", "month_gz"), ("日", "day_gz"), ("时", "hour_gz"))
+        )
+        lines = [
             f"所问 {result.get('question')}",
-            f"起课 {result['time']['text']} 日干支 {result['time']['day_gz']} 时辰 {result['time']['hour_gz']} {result['daynight']}占",
-            f"月将 {result['yuejiang']['name']} 自{result['yuejiang']['term']}后 旬首 {result['xun']['head']} 空亡 {''.join(result['xun']['kong'])}",
-            f"贵人 昼贵{result['guiren']['day']} 夜贵{result['guiren']['night']} 用{result['guiren']['used']} 临{result['guiren']['ground']} {result['guiren']['direction']}",
+            f"问事时间 {time_info.get('text', '')} 四柱 {pillars_txt} 占时 {time_info.get('hour', '')}时（{time_info.get('hour_source', '')}）",
+            f"昼夜 {result.get('daynight', '')}占（{result.get('daynight_source', '')}） 月将 {yj.get('name', '')}（{yj.get('source', '')}）自{yj.get('term', '')}后",
+            f"旬首 {xun.get('head', '')} 空亡 {''.join(xun.get('kong') or [])}",
+            f"贵人 昼贵{guiren.get('day', '')} 夜贵{guiren.get('night', '')} 用{guiren.get('used', '')} 临{guiren.get('ground', '')} {guiren.get('direction', '')}",
             f"天地盘 {' '.join(g + '上' + t for g, t in result['tianpan'].items())}",
             f"四课 {ke_txt}",
             f"课体 {result['keti']['name']} 兼格 {extra}",
             f"三传 {chuan_txt}",
             f"取课法则 {result['keti']['rule']}",
-            f"总体吉凶 {result['fortune']} 得分 {result['fortune_score']}",
-        ])
+        ]
+        ys = result.get("yongshen") or {}
+        if ys:
+            lines.append(f"类神与用神 {ys.get('topic', '')} {ys.get('summary', '')}")
+            for item in (ys.get("items") or [])[:5]:
+                lines.append(f"类神 {item.get('text', '')} 评分{item.get('score', 0)}")
+        bm = result.get("benming")
+        if bm:
+            lines.append(f"本命 {bm.get('ganzhi') or bm.get('branch')} {bm.get('text', '')} 评分{bm.get('score', 0)}")
+        xn = result.get("xingnian")
+        if xn:
+            lines.append(f"行年 {xn.get('ganzhi') or xn.get('branch')} {xn.get('text', '')} 评分{xn.get('score', 0)}")
+        wj = result.get("waijing")
+        if isinstance(wj, dict) and wj.get("text"):
+            lines.append(f"外应 {wj.get('text')} 只作旁证，以四课三传正断为主")
+        lines.append(f"总体吉凶 {result.get('fortune')} 得分 {result.get('fortune_score')}")
+        return "\n".join(lines)
     if tech == "xingming":
         grids = "；".join(
             f"{k}{v['number']}数 {v['name']} {v['level']} 属{v['element']}"
@@ -259,9 +282,9 @@ def result_context(result: dict[str, Any]) -> str:
             for x in ys.get("palaces", [])[:3]
         )
         lucky_txt = "；".join(f"{p['name']}{p['direction']}方 {p['gate']}" for p in result.get("lucky", [])[:3])
-        return "\n".join([
+        lines = [
             f"所问 {result.get('question') or '未填写'} 起局 {result.get('datetime')} {result.get('method')}",
-            f"四柱 年{result['pillars']['year']['gz']} 月{result['pillars']['month']['gz']} 日{result['pillars']['day']['gz']} 时{result['pillars']['hour']['gz']}",
+            f"四柱 年{result['pillars']['year']['gz']} 月{result['pillars']['month']['gz']} 日{result['pillars']['day']['gz']} 时{result['pillars']['hour']['gz']}，占时{result['pillars']['hour']['gz']}时，{result.get('hour_source', '')}",
             f"节气 {solar.get('term')} {solar.get('term_time')} 属{solar.get('section')}节 旺门{solar.get('wang_gate')} 月建{solar.get('month_gz')}",
             f"定局 {ju.get('label')} {ju.get('yuan')} 符头{ju.get('futou_gz')} {ju.get('status')}",
             f"旬首 {xun.get('head')} 遁{xun.get('yi')} 空亡{''.join(xun.get('kong') or [])} 日空{''.join(xun.get('day_kong') or [])} 驿马{result.get('horse', {}).get('branch')}在{result.get('horse', {}).get('name')}",
@@ -270,9 +293,26 @@ def result_context(result: dict[str, Any]) -> str:
             f"格局 {patterns_txt}",
             f"用神 {ys.get('topic')} {ys.get('desc')} 用神宫 {ys_txt}",
             f"吉方 {lucky_txt}",
+        ]
+        bm = result.get("benming")
+        if bm:
+            lines.append(
+                f"本命年干 {bm.get('gan')} 落{bm.get('name')} 门{bm.get('gate')} 星{bm.get('star')} 神{bm.get('god')} "
+                f"宫评{bm.get('score')} {bm.get('relation', '')} {bm.get('yongshen_relation', '')}"
+            )
+        direction = result.get("direction")
+        if direction:
+            lines.append(
+                f"方位 {direction.get('text')} 属{direction.get('name')} 门{direction.get('gate')} 星{direction.get('star')} "
+                f"神{direction.get('god')} 宫评{direction.get('score')} {direction.get('yongshen_relation', '')}"
+            )
+        if result.get("waijing"):
+            lines.append(f"外应 {result.get('waijing')} 只作旁证，以正时正局主断")
+        lines.extend([
             f"局评 {result.get('fortune', {}).get('label')} 得分 {result.get('fortune', {}).get('score')}",
             f"要点 {'；'.join(result.get('highlights') or [])} 留意 {'；'.join(result.get('cautions') or [])}",
         ])
+        return "\n".join(lines)
     return ""
 
 
@@ -570,6 +610,13 @@ def offline_reply(question: str, profile: dict[str, Any] | None, technique: str)
         return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
     if technique == "daliuren":
         payload: dict[str, Any] = {"question": q}
+        if profile:
+            if profile.get("birth_datetime"):
+                payload["birth_datetime"] = profile["birth_datetime"]
+            if profile.get("gender"):
+                payload["gender"] = profile["gender"]
+            if profile.get("name"):
+                payload["name"] = profile["name"]
         ask = q
         m = re.search(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?\s*(?:(\d{1,2})[:时点](\d{1,2})?)?", q)
         if m:
@@ -590,6 +637,11 @@ def offline_reply(question: str, profile: dict[str, Any] | None, technique: str)
     if technique == "qimen":
         ask = q
         payload = {"question": q, "method": "chaibu" if "拆补" in q else "zhirun"}
+        if profile:
+            if profile.get("birth_datetime"):
+                payload["birth_datetime"] = profile["birth_datetime"]
+            if profile.get("name"):
+                payload["name"] = profile["name"]
         m = re.search(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?\s*(?:(\d{1,2})[:时点](\d{1,2})?)?", q)
         if m:
             y, mo, dd = int(m.group(1)), int(m.group(2)), int(m.group(3))

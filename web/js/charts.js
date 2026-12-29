@@ -461,12 +461,20 @@ function renderDaliurenVisual(r) {
   const k = r.keti || {};
   const extras = (r.extra_keti || []);
   const stateChips = Object.entries(st).map(([b, s]) => `<span class="lr-state s-${s}">${escapeHtml(b)}${escapeHtml(s)}</span>`).join("");
+  const ys = r.yongshen || {};
+  const ysItems = (ys.items || []).map((it) => `<div class="lr-extra"><b>${escapeHtml(it.role || "")}${escapeHtml(it.branch || "")}${it.score !== undefined ? ` 评分${it.score}` : ""}</b>${escapeHtml(cleanText(it.text || ""))}</div>`).join("");
+  const bm = r.benming;
+  const xn = r.xingnian;
+  const mingHtml = (bm || xn) ? `
+    ${bm ? `<div class="lr-extra"><b>本命${escapeHtml(bm.ganzhi || bm.branch)}</b>${escapeHtml(cleanText(bm.text || ""))}${bm.score !== undefined ? ` 评分${bm.score}` : ""}</div>` : ""}
+    ${xn ? `<div class="lr-extra"><b>行年${escapeHtml(xn.ganzhi || xn.branch)}</b>${escapeHtml(cleanText(xn.text || ""))}${xn.score !== undefined ? ` 评分${xn.score}` : ""}</div>` : ""}` : "";
+  const yj = r.yuejiang || {};
 
   return `
     <div class="paper-card result-hero">
       <div class="rh-main">
         <h2>大六壬问卦 ${escapeHtml(k.name || "")}</h2>
-        <p>所问：${escapeHtml(r.question)}。${escapeHtml(r.time?.text || "")}，日干支${escapeHtml(r.time?.day_gz || "")}，时辰${escapeHtml(r.time?.hour_gz || "")}，${escapeHtml(r.daynight || "")}占。</p>
+        <p>所问：${escapeHtml(r.question)}。${escapeHtml(r.time?.text || "")}起课，四柱${escapeHtml(r.time?.pillars_text || "")}，占时${escapeHtml(r.time?.hour || "")}时，${escapeHtml(r.daynight || "")}占。</p>
       </div>
       <div class="result-stamp">${escapeHtml(r.fortune)}<small>课象总评</small></div>
     </div>
@@ -484,7 +492,10 @@ function renderDaliurenVisual(r) {
     <div class="info-grid">
       <div class="paper-card info-card">
         <h3>起课要素</h3>
-        <div class="kv"><span>月将</span><span>${escapeHtml(r.yuejiang?.name || "")}，自${escapeHtml(r.yuejiang?.term || "")}后用事</span></div>
+        <div class="kv"><span>四柱</span><span>${escapeHtml(r.time?.pillars_text || "")}</span></div>
+        <div class="kv"><span>占时</span><span>${escapeHtml(r.time?.hour || "")}时${r.time?.hour_source ? "，" + escapeHtml(r.time.hour_source) : ""}</span></div>
+        <div class="kv"><span>月将</span><span>${escapeHtml(yj.name || "")}，自${escapeHtml(yj.term || "")}后用事${yj.source ? "，" + escapeHtml(yj.source) : ""}</span></div>
+        <div class="kv"><span>昼夜</span><span>${escapeHtml(r.daynight || "")}占${r.daynight_source ? "，" + escapeHtml(r.daynight_source) : ""}</span></div>
         <div class="kv"><span>贵人</span><span>昼贵${escapeHtml(r.guiren?.day || "")} 夜贵${escapeHtml(r.guiren?.night || "")}，用${escapeHtml(r.guiren?.used || "")}临${escapeHtml(r.guiren?.ground || "")}，${escapeHtml(r.guiren?.direction || "")}</span></div>
         <div class="kv"><span>旬首空亡</span><span>旬首${escapeHtml(r.xun?.head || "")}，空亡${escapeHtml((r.xun?.kong || []).join(""))}</span></div>
         <div class="kv"><span>旺相休囚</span><span class="lr-states">${stateChips}</span></div>
@@ -497,6 +508,19 @@ function renderDaliurenVisual(r) {
         ${extras.map((e) => `<div class="lr-extra"><b>${escapeHtml(e.name)}</b>${escapeHtml(cleanText(e.text || ""))}</div>`).join("")}
       </div>
     </div>
+
+    ${(ysItems || mingHtml) ? `
+    <div class="info-grid">
+      ${ysItems ? `<div class="paper-card info-card">
+        <h3>类神与用神</h3>
+        <div class="kv"><span>所问</span><span>${escapeHtml(ys.topic || "")}，${escapeHtml(cleanText(ys.desc || ""))}</span></div>
+        ${ysItems}
+      </div>` : ""}
+      ${mingHtml ? `<div class="paper-card info-card">
+        <h3>本命与行年</h3>
+        ${mingHtml}
+      </div>` : ""}
+    </div>` : ""}
 
     ${renderSections(r.sections)}
   `;
@@ -733,6 +757,15 @@ function renderQimenVisual(r) {
     return `<div class="qm-ys-item"><b>${escapeHtml(x.name || "")}${escapeHtml(x.direction || "")}方</b><span>${escapeHtml(summary)}${escapeHtml(reasons)}</span></div>`;
   }).join("");
   const luckyChips = (r.lucky || []).map((p) => `<span class="chip gold">${escapeHtml(p.name)} ${escapeHtml(p.direction)}方 ${escapeHtml(p.gate)}</span>`).join("");
+  const bm = r.benming;
+  const dir = r.direction;
+  const bmDirCard = (bm || dir || r.waijing) ? `
+    <div class="paper-card info-card">
+      <h3>本命与方位</h3>
+      ${bm ? `<div class="kv"><span>本命年干</span><span>${escapeHtml(bm.gan || "")}落${escapeHtml(bm.name || "")}，门${escapeHtml(bm.gate || "")} 星${escapeHtml(bm.star || "")} 神${escapeHtml(bm.god || "")}，宫评${bm.score ?? ""}${bm.relation ? "，" + escapeHtml(bm.relation) : ""}${bm.yongshen_relation ? "，" + escapeHtml(bm.yongshen_relation) : ""}</span></div>` : ""}
+      ${dir ? `<div class="kv"><span>方位参看</span><span>${escapeHtml(dir.text || "")}属${escapeHtml(dir.name || "")}${dir.is_center ? "，中五宫无门无星，寄坤二宫参看" : `，门${escapeHtml(dir.gate || "")} 星${escapeHtml(dir.star || "")} 神${escapeHtml(dir.god || "")}，宫评${dir.score ?? ""}`}${dir.yongshen_relation ? "，" + escapeHtml(dir.yongshen_relation) : ""}</span></div>` : ""}
+      ${r.waijing ? `<div class="kv"><span>外应</span><span>${escapeHtml(r.waijing)}</span></div>` : ""}
+    </div>` : "";
 
   return `
     <div class="paper-card result-hero">
@@ -754,6 +787,7 @@ function renderQimenVisual(r) {
         <h3>起局要素</h3>
         <div class="kv"><span>起局时间</span><span>${escapeHtml(r.datetime || "")}</span></div>
         <div class="kv"><span>四柱</span><span>${escapeHtml(["year", "month", "day", "hour"].map((k) => r.pillars?.[k]?.gz || "").join(" "))}</span></div>
+        <div class="kv"><span>占时</span><span>${escapeHtml(r.pillars?.hour?.gz || "")}时${r.hour_source ? "，" + escapeHtml(r.hour_source) : ""}</span></div>
         <div class="kv"><span>节气月建</span><span>${escapeHtml(solar.term || "")} ${escapeHtml(solar.term_time || "")}，${escapeHtml(solar.month_gz || "")}月</span></div>
         <div class="kv"><span>定局</span><span>${escapeHtml(ju.method_label || "")} ${escapeHtml(ju.label || "")}，${escapeHtml(ju.yuan || "")}，${escapeHtml(ju.status || "")}</span></div>
         <div class="kv"><span>符头</span><span>${escapeHtml(ju.futou_gz || "")}，${escapeHtml(ju.futou || "")}</span></div>
@@ -769,6 +803,7 @@ function renderQimenVisual(r) {
       </div>
     </div>
 
+    ${bmDirCard}
     ${patternHtml}
     ${renderSections(r.sections)}
   `;

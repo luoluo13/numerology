@@ -210,8 +210,20 @@ def _palace_of_branch(branch: str) -> int:
     return C.BRANCH_PALACE[branch]
 
 
-def build_chart(dt: datetime, question: str = "", method: str = "zhirun") -> dict[str, Any]:
+def build_chart(dt: datetime, question: str = "", method: str = "zhirun", hour_branch: str | None = None) -> dict[str, Any]:
     fp = cal.get_four_pillars(dt)
+    hour_source = "按起局时间"
+    if hour_branch:
+        text = str(hour_branch).strip()
+        if text not in C.BRANCHES:
+            raise ValueError("占时应为十二地支之一")
+        hour_idx = C.BRANCHES.index(text)
+        hour_stem_idx = (fp["day"]["stem"] % 5 * 2 + hour_idx) % 10
+        fp = {
+            **fp,
+            "hour": {"stem": hour_stem_idx, "branch": hour_idx, "gz": C.STEMS[hour_stem_idx] + text},
+        }
+        hour_source = "手动指定"
     ju_info = dingju(dt, method)
     sign = 1 if ju_info["yin_yang"] == "阳遁" else -1
     ju = ju_info["number"]
@@ -331,6 +343,7 @@ def build_chart(dt: datetime, question: str = "", method: str = "zhirun") -> dic
     return {
         "datetime": dt.strftime("%Y-%m-%d %H:%M"),
         "question": (question or "").strip(),
+        "hour_source": hour_source,
         "pillars": {
             "year": fp["year"],
             "month": fp["month"],

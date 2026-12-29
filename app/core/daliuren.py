@@ -1,6 +1,7 @@
 """大六壬起课与断课，推演规则依据六壬大全入手法、课经集与神将释。"""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -34,6 +35,102 @@ GUIREN = {
 # 十二天将以贵人为首顺布，次序出自天将总论
 GENERALS = ["贵人", "螣蛇", "朱雀", "六合", "勾陈", "青龙", "天空", "白虎", "太常", "玄武", "太阴", "天后"]
 AUSPICIOUS = {"贵人", "六合", "青龙", "太常", "太阴", "天后"}
+INAUSPICIOUS = {"螣蛇", "朱雀", "勾陈", "天空", "白虎", "玄武"}
+
+# 驿马：三合头冲，参六壬大全驿马例
+YIMA = {
+    "申": "寅", "子": "寅", "辰": "寅",
+    "寅": "申", "午": "申", "戌": "申",
+    "巳": "亥", "酉": "亥", "丑": "亥",
+    "亥": "巳", "卯": "巳", "未": "巳",
+}
+# 文昌：甲巳乙午丙戊申，丁己酉，庚亥辛子壬寅癸卯
+WENCHANG = {
+    "甲": "巳", "乙": "午", "丙": "申", "丁": "酉", "戊": "申",
+    "己": "酉", "庚": "亥", "辛": "子", "壬": "寅", "癸": "卯",
+}
+
+# 六壬类神取用，参六壬大全毕法赋、心镜及诸占门类神例
+LIUREN_TOPICS: tuple[dict[str, Any], ...] = (
+    {
+        "topic": "求财",
+        "keywords": ("财", "钱", "收入", "生意", "投资", "买卖", "利润", "回款", "盈利", "求财"),
+        "desc": "占求财以妻财为财爻，青龙为财神，兼看日干与三传，财星旺相不空乘吉将且生合日干为吉。",
+        "roles": (("妻财", "qin", "妻财"), ("青龙", "jiang", "青龙"), ("日干", "day_stem", "")),
+    },
+    {
+        "topic": "事业官禄",
+        "keywords": ("事业", "工作", "官", "升迁", "求职", "职位", "考编", "公职", "晋升", "升职", "面试", "创业", "职业"),
+        "desc": "占官禄以官鬼为职位，父母为印绶文书，天乙贵人与青龙为扶助，看官星旺相生合日干。",
+        "roles": (("官鬼", "qin", "官鬼"), ("父母", "qin", "父母"), ("贵人", "jiang", "贵人"), ("青龙", "jiang", "青龙")),
+    },
+    {
+        "topic": "婚姻感情",
+        "keywords": ("感情", "婚姻", "恋爱", "对象", "结婚", "桃花", "伴侣", "复合", "婚", "相亲", "夫妻"),
+        "desc": "占婚姻以六合为媒，男占以妻财为妻，女占以官鬼为夫，兼看天后与日支配偶宫。",
+        "roles": (("妻财", "qin", "妻财"), ("官鬼", "qin", "官鬼"), ("六合", "jiang", "六合"), ("天后", "jiang", "天后"), ("日支", "day_branch", "")),
+    },
+    {
+        "topic": "考试文书",
+        "keywords": ("考试", "学业", "文书", "证件", "升学", "面试", "合同", "签约", "学习", "科举", "录取"),
+        "desc": "占考试文书以父母为印绶，朱雀为文书，文昌为文星，看其旺相生扶日干。",
+        "roles": (("父母", "qin", "父母"), ("朱雀", "jiang", "朱雀"), ("文昌", "wenchang", ""), ("日干", "day_stem", "")),
+    },
+    {
+        "topic": "疾病健康",
+        "keywords": ("病", "健康", "就医", "医院", "身体", "康复", "手术", "吃药", "体检"),
+        "desc": "占疾病以官鬼为病，白虎为病神，子孙为医药，看鬼旺衰与子孙制鬼之力。",
+        "roles": (("官鬼", "qin", "官鬼"), ("白虎", "jiang", "白虎"), ("子孙", "qin", "子孙"), ("日干", "day_stem", "")),
+    },
+    {
+        "topic": "词讼官非",
+        "keywords": ("诉讼", "官司", "纠纷", "法律", "仲裁", "打官司", "官非", "维权", "起诉", "开庭"),
+        "desc": "占词讼以官鬼为官非，朱雀主口舌文书，勾陈主牵连拘执，看日干与官鬼胜负。",
+        "roles": (("官鬼", "qin", "官鬼"), ("朱雀", "jiang", "朱雀"), ("勾陈", "jiang", "勾陈"), ("日干", "day_stem", "")),
+    },
+    {
+        "topic": "出行迁移",
+        "keywords": ("出行", "远行", "旅游", "出门", "搬迁", "迁移", "出差", "旅行", "赴任"),
+        "desc": "占出行以驿马为动神，兼看日干日支与所往方位吉凶。",
+        "roles": (("驿马", "yima", ""), ("日干", "day_stem", ""), ("日支", "day_branch", "")),
+    },
+    {
+        "topic": "行人走失",
+        "keywords": ("行人", "走失", "寻人", "找人", "失踪", "回来", "未归"),
+        "desc": "占行人以日支上神为行人，驿马为动象，兼看玄武所临；用神生合日干则归，克日则迟。",
+        "roles": (("日支", "day_branch", ""), ("驿马", "yima", ""), ("玄武", "jiang", "玄武")),
+    },
+    {
+        "topic": "失物寻找",
+        "keywords": ("失物", "丢", "找东西", "遗失", "被盗", "盗窃", "找不到"),
+        "desc": "占失物以妻财为物，玄武为盗，日支为宅，看财爻落处与玄武所临。",
+        "roles": (("妻财", "qin", "妻财"), ("玄武", "jiang", "玄武"), ("日支", "day_branch", "")),
+    },
+    {
+        "topic": "家宅田产",
+        "keywords": ("房", "家宅", "买房", "装修", "搬家", "住宅", "田产", "房产", "宅基地", "租房"),
+        "desc": "占家宅以日支为宅，日干为人，父母为屋宅，看支上神与日干生克。",
+        "roles": (("日支", "day_branch", ""), ("父母", "qin", "父母"), ("妻财", "qin", "妻财")),
+    },
+    {
+        "topic": "天时",
+        "keywords": ("天气", "下雨", "晴", "雨", "风", "气温", "天时"),
+        "desc": "占天时以水神天后玄武主雨，火神朱雀螣蛇主晴，兼看三传水火灾祥。",
+        "roles": (("天后", "jiang", "天后"), ("玄武", "jiang", "玄武"), ("朱雀", "jiang", "朱雀"), ("螣蛇", "jiang", "螣蛇")),
+    },
+    {
+        "topic": "谒贵求职",
+        "keywords": ("贵人", "谒贵", "求人", "拜见", "领导", "提拔", "拜访", "引荐"),
+        "desc": "占谒贵以天乙贵人为用，官鬼为贵气，看贵人临命临干与日干生克。",
+        "roles": (("贵人", "jiang", "贵人"), ("官鬼", "qin", "官鬼"), ("日干", "day_stem", "")),
+    },
+    {
+        "topic": "胎产",
+        "keywords": ("胎", "怀孕", "孕", "生子", "生育", "产", "备孕"),
+        "desc": "占胎产以子孙为胎息，天后为母，日支为宅，看子孙旺相与三传吉凶。",
+        "roles": (("子孙", "qin", "子孙"), ("天后", "jiang", "天后"), ("日支", "day_branch", "")),
+    },
+)
 
 XING = {"子": "卯", "丑": "戌", "寅": "巳", "卯": "子", "辰": "辰", "巳": "申", "午": "午", "未": "丑", "申": "寅", "酉": "酉", "戌": "未", "亥": "亥"}
 LIUHE = {"子": "丑", "丑": "子", "寅": "亥", "亥": "寅", "卯": "戌", "戌": "卯", "辰": "酉", "酉": "辰", "巳": "申", "申": "巳", "午": "未", "未": "午"}
@@ -341,7 +438,7 @@ def _extra_keti(chuan: list[str], ke: list[dict[str, Any]], jiang: dict[str, str
     return found
 
 
-def _build_fortune(day_el: str, states: dict[str, str], kong: list[str], keti: str, extra: list[dict[str, Any]], chuan: list[str], jiang: dict[str, str]) -> tuple[str, int, str]:
+def _build_fortune(day_el: str, states: dict[str, str], kong: list[str], keti: str, extra: list[dict[str, Any]], chuan: list[str], jiang: dict[str, str], adjust: int = 0) -> tuple[str, int, str]:
     base = "涉害" if keti.startswith("涉害") else keti
     score = KETI_BASE.get(base, 0)
     weights = (3, 2, 1)
@@ -366,6 +463,7 @@ def _build_fortune(day_el: str, states: dict[str, str], kong: list[str], keti: s
         score += 2 * w if strong else -2 * w if states.get(branch) in ("死", "囚") else 0
     for item in extra:
         score += item["score"]
+    score += adjust
     score = max(-100, min(100, int(score)))
     if score >= 40:
         return "大吉", score, "三传多生合日干，吉将拱卫，事多顺遂，可积极筹划而进。"
@@ -380,14 +478,338 @@ def _build_fortune(day_el: str, states: dict[str, str], kong: list[str], keti: s
     return "凶", score, "克泄交加，凶将当值，事宜暂缓，静观其变为上。"
 
 
+def _norm_branch(value: Any, label: str) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text in BRANCHES:
+        return text
+    for branch, name in YUEJIANG_NAMES.items():
+        if text == name:
+            return branch
+    raise ValueError(f"{label}应为十二地支之一")
+
+
+def _ganzhi_index(gz: str) -> int:
+    for i in range(60):
+        if cal.ganzhi_of_index(i) == gz:
+            return i
+    raise ValueError(f"干支有误：{gz}")
+
+
+def _hour_pillar(day_stem_idx: int, hour_branch: str) -> tuple[str, int, int]:
+    hour_idx = BRANCHES.index(hour_branch)
+    stem_idx = (day_stem_idx % 5 * 2 + hour_idx) % 10
+    return STEMS[stem_idx] + hour_branch, stem_idx, hour_idx
+
+
+def _resolve_birth(payload: dict[str, Any], event_dt: datetime) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str]:
+    """解析本命与行年：优先出生时间，其次出生年份或年干支，也允许手动指定本命行年。"""
+    gender = str(payload.get("gender") or "").strip()
+    if gender and gender not in ("男", "女"):
+        raise ValueError("性别请选择男或女")
+    branch = ""
+    gz = ""
+    birth_year: int | None = None
+    source = ""
+    if payload.get("birth_datetime") or payload.get("birth"):
+        raw_birth = str(payload.get("birth_datetime") or payload.get("birth"))
+        try:
+            bd = _parse_datetime(raw_birth)
+        except ValueError as exc:
+            raise ValueError("出生时间格式应为 年-月-日 时:分") from exc
+        fp_b = cal.get_four_pillars(bd)
+        gz = fp_b["year"]["gz"]
+        branch = gz[1]
+        birth_year = bd.year
+        source = "出生时间"
+    elif payload.get("birth_year") not in (None, ""):
+        text = str(payload.get("birth_year")).strip()
+        if re.fullmatch(r"\d{4}", text):
+            y = int(text)
+            if not 1900 <= y <= 2100:
+                raise ValueError("出生年份应在1900至2100之间")
+            gz = cal.year_ganzhi(y)[2]
+            branch = gz[1]
+            birth_year = y
+            source = "出生年份"
+        elif len(text) == 2:
+            _ganzhi_index(text)
+            gz = text
+            branch = text[1]
+            source = "出生年干支"
+        elif len(text) == 1 and text in BRANCHES:
+            branch = text
+            source = "输入本命支"
+        elif len(text) == 1 and text in STEMS:
+            raise ValueError("本命请填写完整年干支或地支，仅年干不足以取本命上神")
+        else:
+            raise ValueError("出生年份应填写四位年份、年干支或本命地支")
+    raw_bm = payload.get("benming")
+    if raw_bm not in (None, ""):
+        text = str(raw_bm).strip()
+        if text in BRANCHES:
+            gz = ""
+            branch = text
+            source = "手动输入本命支"
+        elif len(text) == 2:
+            _ganzhi_index(text)
+            gz = text
+            branch = text[1]
+            source = "手动输入本命干支"
+        else:
+            raise ValueError("本命应输入十二地支或年干支")
+    age: int | None = None
+    if birth_year is not None:
+        age = event_dt.year - birth_year + 1
+        if age < 1:
+            age = None
+
+    benming: dict[str, Any] | None = None
+    if branch:
+        benming = {
+            "branch": branch,
+            "ganzhi": gz,
+            "stem": gz[0] if gz else "",
+            "birth_year": birth_year,
+            "age": age,
+            "gender": gender,
+            "source": source,
+            "name": YUEJIANG_NAMES[branch],
+        }
+
+    xingnian: dict[str, Any] | None = None
+    raw_xn = payload.get("xingnian")
+    if raw_xn not in (None, ""):
+        text = str(raw_xn).strip()
+        if text in BRANCHES:
+            xingnian = {"branch": text, "ganzhi": "", "age": age, "source": "手动输入行年支"}
+        elif len(text) == 2:
+            _ganzhi_index(text)
+            xingnian = {"branch": text[1], "ganzhi": text, "age": age, "source": "手动输入行年干支"}
+        else:
+            raise ValueError("行年应输入十二地支或年干支")
+    elif age and gender in ("男", "女"):
+        if gender == "男":
+            idx = (2 + (age - 1)) % 60
+            source_xn = "男一岁起丙寅顺行"
+        else:
+            idx = (8 - (age - 1)) % 60
+            source_xn = "女一岁起壬申逆行"
+        xn_gz = cal.ganzhi_of_index(idx)
+        xingnian = {"branch": xn_gz[1], "ganzhi": xn_gz, "age": age, "source": source_xn}
+    if xingnian is not None:
+        xingnian["name"] = YUEJIANG_NAMES[xingnian["branch"]]
+        xingnian["rule"] = "六壬大全：男行年一岁起丙寅顺行，女行年一岁起壬申逆行。"
+    return benming, xingnian, gender
+
+
+def _analyze_ref(ref: dict[str, Any], label: str, tianpan: dict[str, str], jiang: dict[str, str],
+                 day_el: str, states: dict[str, str], kong: list[str], chuan: list[str], dun: dict[str, str]) -> dict[str, Any]:
+    """分析本命或行年上神与日干的生克、天将、旺衰、空亡与入传情况。"""
+    branch = ref["branch"]
+    shang = tianpan[branch]
+    j_name = jiang[shang]
+    el = _el(shang)
+    qin = _qin(day_el, el)
+    state = states[shang]
+    is_kong = shang in kong
+    chuan_pos = next((("初传", "中传", "末传")[i] for i, b in enumerate(chuan) if b == shang), "")
+    if ELEMENT_GEN[el] == day_el:
+        rel_text, rel_score = "上神生日干", 2
+    elif el == day_el:
+        rel_text, rel_score = "上神与日干比和", 1
+    elif ELEMENT_CTRL[el] == day_el:
+        rel_text, rel_score = "上神克日干", -3
+    elif ELEMENT_GEN[day_el] == el:
+        rel_text, rel_score = "日干生上神", -1
+    else:
+        rel_text, rel_score = "日干克上神", 0
+    score = {"旺": 2, "相": 1, "休": 0, "囚": -1, "死": -2}.get(state, 0) + rel_score
+    score += 2 if j_name in AUSPICIOUS else (-2 if j_name in INAUSPICIOUS else 0)
+    if is_kong:
+        score -= 3
+    if chuan_pos:
+        score += 1
+    score = max(-6, min(6, score))
+    text = (
+        f"{label}在{branch}，其上神为{shang}，乘{j_name}将，六亲为{qin}，{state}，"
+        f"{'上神空亡' if is_kong else '上神不空'}，{rel_text}"
+        + (f"，上神入{chuan_pos}" if chuan_pos else "，上神未入三传")
+    )
+    return {
+        **ref,
+        "shang": shang,
+        "shang_name": YUEJIANG_NAMES[shang],
+        "jiang": j_name,
+        "qin": qin,
+        "state": state,
+        "kong": is_kong,
+        "in_chuan": chuan_pos,
+        "dun": dun.get(shang, ""),
+        "rel": rel_text,
+        "score": score,
+        "text": text,
+    }
+
+
+def _leishen_branches(role_label: str, kind: str, value: str, ctx: dict[str, Any]) -> list[tuple[str, str]]:
+    if kind == "qin":
+        return [(role_label, b) for b in BRANCHES if _qin(ctx["day_el"], _el(b)) == value]
+    if kind == "jiang":
+        return [(role_label, b) for b in BRANCHES if ctx["jiang"][b] == value]
+    if kind == "branch":
+        return [(role_label, value)] if value in BRANCHES else []
+    if kind == "yima":
+        return [(role_label, ctx["yima"])]
+    if kind == "wenchang":
+        return [(role_label, ctx["wenchang"])]
+    if kind == "day_stem":
+        return [(role_label, ctx["top"](JI_GONG[ctx["day_stem"]]))]
+    if kind == "day_branch":
+        return [(role_label, ctx["top"](ctx["day_branch"]))]
+    return []
+
+
+def _analyze_leishen(branch: str, role: str, ctx: dict[str, Any]) -> dict[str, Any]:
+    day_el = ctx["day_el"]
+    el = _el(branch)
+    qin = _qin(day_el, el)
+    j_name = ctx["jiang"][branch]
+    state = ctx["states"][branch]
+    is_kong = branch in ctx["kong"]
+    chuan_pos = next((("初传", "中传", "末传")[i] for i, b in enumerate(ctx["chuan"]) if b == branch), "")
+    score = {"旺": 3, "相": 2, "休": 0, "囚": -1, "死": -2}.get(state, 0)
+    if is_kong:
+        score -= 3
+    score += 2 if j_name in AUSPICIOUS else (-2 if j_name in INAUSPICIOUS else 0)
+    if ELEMENT_GEN[el] == day_el or el == day_el:
+        score += 1
+    elif ELEMENT_CTRL[el] == day_el:
+        score -= 2
+    elif ELEMENT_GEN[day_el] == el:
+        score -= 1
+    if chuan_pos:
+        score += 2
+    if branch in (ctx["top1"], ctx["zhi_shang"]):
+        score += 1
+    score = max(-6, min(6, score))
+    text = (
+        f"{role}{branch}，临{ctx['under'](branch)}，乘{j_name}，六亲{qin}，{state}，"
+        f"{'空亡' if is_kong else '不空'}，遁{ctx['dun'].get(branch) or '无'}"
+        + (f"，入{chuan_pos}" if chuan_pos else "，未入三传")
+    )
+    return {
+        "role": role,
+        "branch": branch,
+        "name": YUEJIANG_NAMES[branch],
+        "position": ctx["under"](branch),
+        "jiang": j_name,
+        "qin": qin,
+        "state": state,
+        "kong": is_kong,
+        "in_chuan": chuan_pos,
+        "dun": ctx["dun"].get(branch, ""),
+        "score": score,
+        "text": text,
+    }
+
+
+def _resolve_yongshen(payload: dict[str, Any], question: str, ctx: dict[str, Any]) -> dict[str, Any]:
+    topic: dict[str, Any] | None = None
+    explicit = str(payload.get("topic") or "").strip()
+    if explicit and explicit not in ("自动", "自动识别", "auto"):
+        for item in LIUREN_TOPICS:
+            if explicit == item["topic"]:
+                topic = item
+                break
+        if topic is None:
+            for item in LIUREN_TOPICS:
+                if any(k in explicit for k in item["keywords"]):
+                    topic = item
+                    break
+    if topic is None:
+        text = f"{question or ''} {explicit}"
+        for item in LIUREN_TOPICS:
+            if any(k in text for k in item["keywords"]):
+                topic = item
+                break
+    if topic is None:
+        return {
+            "topic": "综合",
+            "desc": "未识别具体占问类别，以课体三传、日干生克与天将吉凶为断。",
+            "roles": [],
+            "items": [],
+            "score": 0,
+            "summary": "未识别具体占问类别，以课体三传与日干生克为断。",
+        }
+    items: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    gender = str(payload.get("gender") or "").strip()
+    for role_label, kind, value in topic["roles"]:
+        if topic["topic"] == "婚姻感情":
+            if gender == "男" and role_label == "官鬼":
+                continue
+            if gender == "女" and role_label == "妻财":
+                continue
+        display_label = {"日干": "日干上神", "日支": "日支上神"}.get(role_label, role_label)
+        for label, branch in _leishen_branches(display_label, kind, value, ctx):
+            key = (label, branch)
+            if key in seen or branch not in BRANCHES:
+                continue
+            seen.add(key)
+            items.append(_analyze_leishen(branch, label, ctx))
+    items.sort(key=lambda item: item["score"], reverse=True)
+    summary = f"所问属{topic['topic']}，{topic['desc']}"
+    if items:
+        top = items[0]
+        summary += f"类神以{top['role']}{top['branch']}为首取，临{top['position']}，乘{top['jiang']}，{top['state']}，{'空亡' if top['kong'] else '不空'}，综合评分{top['score']}。"
+    return {
+        "topic": topic["topic"],
+        "desc": topic["desc"],
+        "roles": [{"label": r[0], "kind": r[1], "value": r[2]} for r in topic["roles"]],
+        "items": items[:8],
+        "score": items[0]["score"] if items else 0,
+        "summary": summary,
+    }
+
+
 def calculate(payload: dict[str, Any]) -> dict[str, Any]:
-    dt = _parse_datetime(payload.get("datetime"))
+    dt = _parse_datetime(payload.get("datetime") or payload.get("time"))
     fp = cal.get_four_pillars(dt)
+    hour_raw = payload.get("hour_branch")
+    if hour_raw in (None, ""):
+        hour_raw = payload.get("zhan_shi")
+    hour_override = _norm_branch(hour_raw, "占时") if hour_raw not in (None, "") else None
+    if hour_override:
+        hour_branch = hour_override
+        hour_gz, _, _ = _hour_pillar(fp["day"]["stem"], hour_branch)
+        hour_source = "手动指定"
+    else:
+        hour_branch = BRANCHES[fp["hour"]["branch"]]
+        hour_gz = fp["hour"]["gz"]
+        hour_source = "按问事时间"
     day_stem = STEMS[fp["day"]["stem"]]
     day_branch = BRANCHES[fp["day"]["branch"]]
-    hour_branch = BRANCHES[fp["hour"]["branch"]]
     day_el = STEM_ELEMENTS[fp["day"]["stem"]]
-    yuejiang = _yuejiang(dt)
+
+    auto_yuejiang = _yuejiang(dt)
+    yj_raw = payload.get("month_general")
+    if yj_raw in (None, ""):
+        yj_raw = payload.get("yuejiang")
+    yj_override = _norm_branch(yj_raw, "月将") if yj_raw not in (None, "") else None
+    if yj_override:
+        yuejiang = {
+            "branch": yj_override,
+            "name": YUEJIANG_NAMES[yj_override],
+            "term": auto_yuejiang["term"],
+            "term_time": auto_yuejiang["term_time"],
+            "source": "手动指定",
+            "auto_branch": auto_yuejiang["branch"],
+            "auto_name": auto_yuejiang["name"],
+        }
+    else:
+        yuejiang = {**auto_yuejiang, "source": "按节气"}
     shift = (_b(yuejiang["branch"]) - _b(hour_branch)) % 12
 
     def top(pos_name: str) -> str:
@@ -413,7 +835,16 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     keti = picked["keti"]
     keti_base = "涉害" if keti.startswith("涉害") else keti
 
-    daynight = "昼" if 3 <= _b(hour_branch) <= 8 else "夜"
+    auto_daynight = "昼" if 3 <= _b(hour_branch) <= 8 else "夜"
+    dn_raw = str(payload.get("daynight") or "").strip()
+    if dn_raw in ("昼", "夜"):
+        daynight = dn_raw
+        daynight_source = "手动指定"
+    elif dn_raw in ("", "自动"):
+        daynight = auto_daynight
+        daynight_source = "按占时"
+    else:
+        raise ValueError("昼夜请选择昼或夜")
     gui_day, gui_night = GUIREN[day_stem]
     gui = gui_day if daynight == "昼" else gui_night
     gui_ground = under(gui)
@@ -432,8 +863,38 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     dun = {BRANCHES[(head_idx + k) % 12]: STEMS[(head_idx + k) % 10] for k in range(10)}
     season = SEASON_BY_MONTH[fp["month"]["branch"]]
     states = {branch: WANGXIANG[season][_el(branch)] for branch in BRANCHES}
+    tianpan = {ground: top(ground) for ground in BRANCHES}
     extra = _extra_keti(chuan, ke, jiang, day_stem, day_branch, day_el, states, xun, _el(hour_branch), dun, gui_ground, under(chuan[0]))
-    fortune, score, verdict = _build_fortune(day_el, states, xun["kong"], keti, extra, chuan, jiang)
+
+    question_text = str(payload.get("question") or "").strip()[:200]
+    benming, xingnian, _ = _resolve_birth(payload, dt)
+    if benming:
+        benming = _analyze_ref(benming, "本命", tianpan, jiang, day_el, states, xun["kong"], chuan, dun)
+    if xingnian:
+        xingnian = _analyze_ref(xingnian, "行年", tianpan, jiang, day_el, states, xun["kong"], chuan, dun)
+    ys_ctx = {
+        "day_stem": day_stem,
+        "day_branch": day_branch,
+        "day_el": day_el,
+        "jiang": jiang,
+        "top": top,
+        "states": states,
+        "kong": xun["kong"],
+        "chuan": chuan,
+        "dun": dun,
+        "under": under,
+        "top1": t1,
+        "zhi_shang": t3,
+        "yima": YIMA[day_branch],
+        "wenchang": WENCHANG[day_stem],
+    }
+    yongshen = _resolve_yongshen(payload, question_text, ys_ctx)
+
+    adjust = max(-5, min(5, int(round(yongshen.get("score", 0) * 0.6))))
+    ref_scores = [r["score"] for r in (benming, xingnian) if r]
+    if ref_scores:
+        adjust += max(-4, min(4, int(round(sum(ref_scores) / len(ref_scores) * 0.5))))
+    fortune, score, verdict = _build_fortune(day_el, states, xun["kong"], keti, extra, chuan, jiang, adjust)
 
     chuan_out = []
     for idx, branch in enumerate(chuan):
@@ -463,7 +924,6 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
             "rel": k["rel"],
             "stem": k["stem"],
         })
-    tianpan = {ground: top(ground) for ground in BRANCHES}
 
     ke_text = "，".join(f"第{k['idx']}课{k['top']}加{'日干' if k['stem'] else k['bottom']}" for k in ke_out)
     ke_text += "。" + "，".join(f"第{k['idx']}课{k['rel']}" for k in ke_out) + "。"
@@ -473,23 +933,101 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     state_text = "，".join(f"{c['label']}{c['branch']}{c['state']}" for c in chuan_out)
     extra_text = "".join(f"{x['name']}格：{x['text']}" for x in extra)
     time_text = dt.strftime("%Y年%m月%d日 %H:%M")
-    hour_gz = fp["hour"]["gz"] if isinstance(fp["hour"], dict) and "gz" in fp["hour"] else ""
     day_gz = day_stem + day_branch
-    summary = f"{day_gz}日{hour_branch}时，{yuejiang['name']}将加时，{keti}课，三传{chuan[0]}{chuan[1]}{chuan[2]}，{fortune}。"
+    pillars = {
+        "year": fp["year"]["gz"],
+        "month": fp["month"]["gz"],
+        "day": day_gz,
+        "hour": hour_gz,
+    }
+    pillars_text = f"年{pillars['year']} 月{pillars['month']} 日{pillars['day']} 时{pillars['hour']}"
+
+    waijing_text = str(payload.get("waijing") or "").strip()[:300]
+    waijing = {"text": waijing_text, "note": "外应只作旁证，正断以四课三传为本。"} if waijing_text else None
+
+    summary_parts = [f"{day_gz}日{hour_branch}时", f"{yuejiang['name']}将加时", f"{keti}课", f"三传{chuan[0]}{chuan[1]}{chuan[2]}", fortune]
+    if yongshen["topic"] != "综合":
+        summary_parts.append(f"取{yongshen['topic']}用神")
+    if benming:
+        summary_parts.append(f"本命{benming.get('ganzhi') or benming['branch']}")
+    if xingnian:
+        summary_parts.append(f"行年{xingnian.get('ganzhi') or xingnian['branch']}")
+    summary = "，".join(summary_parts) + "。"
+
+    elem_parts = [
+        f"问事时间{time_text}",
+        f"四柱{pillars_text}",
+        f"占时{hour_branch}，{hour_source}",
+        f"{daynight}占，{daynight_source}，用{gui}贵，贵人在{gui_ground}，{'顺' if shun else '逆'}布十二天将",
+        f"月将{yuejiang['name']}自{yuejiang['term']}后用事，加于{hour_branch}时之上，{yuejiang['source']}",
+    ]
+    if hour_override and hour_branch != BRANCHES[fp["hour"]["branch"]]:
+        elem_parts.append(f"问事时间原为{BRANCHES[fp['hour']['branch']]}时")
+    if yuejiang["source"] == "手动指定":
+        elem_parts.append(f"按节气原为{auto_yuejiang['name']}将")
+    if daynight_source == "手动指定" and daynight != auto_daynight:
+        elem_parts.append(f"按占时原为{auto_daynight}占")
+    elem_parts.append(f"日干{day_stem}寄宫{jg}，日支{day_branch}，旬首{xun['head']}，空亡{xun['kong'][0]}{xun['kong'][1]}")
+    elem_text = "。".join(elem_parts) + "。"
+
+    ys_lines = [yongshen["summary"]]
+    for item in yongshen["items"][:5]:
+        ys_lines.append(f"{item['text']}，评分{item['score']}。")
+
+    ming_lines: list[str] = []
+    if benming:
+        bm_head = benming.get("ganzhi") or benming["branch"]
+        age_txt = f"，占时虚岁{benming['age']}" if benming.get("age") else ""
+        ming_lines.append(f"本命{bm_head}，{benming['source']}{age_txt}：{benming['text']}，评分{benming['score']}。")
+    if xingnian:
+        xn_head = xingnian.get("ganzhi") or xingnian["branch"]
+        age_txt = f"，{xingnian['age']}岁" if xingnian.get("age") else ""
+        ming_lines.append(f"行年{xn_head}，{xingnian['source']}{age_txt}：{xingnian['text']}，评分{xingnian['score']}。")
+    if ming_lines:
+        ming_lines.append("六壬大全二字诀谓三传、行年、本命、太岁、来方、日上、辰上、正时共十件，而日上、三传、本命、行年六处最紧，故以命年上神与课传合参。")
+
     sections = [
-        {"title": "起课要素", "content": f"起课时间{time_text}，日干支{day_gz}，时辰{hour_gz}，{daynight}占用{'昼' if daynight == '昼' else '夜'}贵{gui}，贵人在{gui_ground}，{'顺' if shun else '逆'}布十二天将。月将{yuejiang['name']}自{yuejiang['term']}后用事，加于{hour_branch}时之上，天地盘由此而定。日干{day_stem}寄宫{jg}，日支{day_branch}，旬首{xun['head']}，空亡{xun['kong'][0]}{xun['kong'][1]}。"},
+        {"title": "起课要素", "content": elem_text},
         {"title": "四课", "content": f"{ke_text}四课之上神与日干或下神相较，下贼上为重审，上克下为元首，无克则依次取遥克、昴星、别责、八专诸法。"},
         {"title": "三传取法", "content": f"{picked['rule']}三传为{chuan_text}。"},
-        {"title": "课体释义", "content": KETI_TEXT[keti_base] + extra_text},
-        {"title": "综合断语", "content": f"{verdict}{qin_text}。{state_text}。" + (f"三传中{kong_text}落空亡，虚而不实，所谋难成。" if kong_text else "三传不落空亡，事有实际。")},
+        {"title": "类神与用神", "content": "\n".join(ys_lines)},
     ]
+    if ming_lines:
+        sections.append({"title": "本命行年", "content": "\n".join(ming_lines)})
+    sections.append({"title": "课体释义", "content": KETI_TEXT[keti_base] + extra_text})
+    if waijing:
+        sections.append({
+            "title": "外应附参",
+            "content": f"外应记录：{waijing['text']}。六壬以正时为体，四课三传为主断；外应只作旁证，须与课传所示相符方可参用，不可弃课传而专取外应。",
+        })
+    comp_parts = [f"{verdict}{qin_text}。{state_text}。"]
+    if yongshen["items"]:
+        top_item = yongshen["items"][0]
+        comp_parts.append(f"所问取{yongshen['topic']}类神，以{top_item['role']}{top_item['branch']}为首要看。")
+    if kong_text:
+        comp_parts.append(f"三传中{kong_text}落空亡，虚而不实，所谋难成。")
+    else:
+        comp_parts.append("三传不落空亡，事有实际。")
+    sections.append({"title": "综合断语", "content": "".join(comp_parts)})
+
     return {
         "technique": "daliuren",
-        "question": str(payload.get("question") or "").strip()[:200],
-        "time": {"text": time_text, "datetime": dt.isoformat(timespec="minutes"), "hour": hour_branch, "hour_gz": hour_gz,
-                 "day_gz": day_gz, "month_gz": fp["month"]["gz"] if "gz" in fp["month"] else "", "year_gz": fp["year"]["gz"] if "gz" in fp["year"] else ""},
+        "question": question_text,
+        "time": {
+            "text": time_text,
+            "datetime": dt.isoformat(timespec="minutes"),
+            "hour": hour_branch,
+            "hour_gz": hour_gz,
+            "hour_source": hour_source,
+            "day_gz": day_gz,
+            "month_gz": fp["month"]["gz"],
+            "year_gz": fp["year"]["gz"],
+            "pillars": pillars,
+            "pillars_text": pillars_text,
+        },
         "yuejiang": yuejiang,
         "daynight": daynight,
+        "daynight_source": daynight_source,
         "guiren": {"day": gui_day, "night": gui_night, "used": gui, "ground": gui_ground, "direction": "顺布" if shun else "逆布"},
         "tianpan": tianpan,
         "jiang": jiang,
@@ -499,6 +1037,10 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         "extra_keti": extra,
         "xun": xun,
         "states": states,
+        "benming": benming,
+        "xingnian": xingnian,
+        "yongshen": yongshen,
+        "waijing": waijing,
         "fortune": fortune,
         "fortune_score": score,
         "summary": summary,

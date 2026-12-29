@@ -16,7 +16,7 @@ from . import database as db
 from .ai import client as ai_client
 from .ai import prompts
 from .config import BOOK_META, TECHNIQUES, WEB_DIR
-from .core import bazi, calendar as cal, engine, qimen, ziwei
+from .core import bazi, calendar as cal, daliuren, engine, qimen, ziwei
 from .knowledge import library
 from .textutil import StreamSanitizer, sanitize_payload, sanitize_text
 
@@ -438,6 +438,12 @@ async def reading_calculate(request: Request) -> dict[str, Any]:
             raise HTTPException(400, str(exc))
     elif technique == "liuyao" and profile and not payload.get("gender"):
         payload["gender"] = profile.get("gender", "")
+    elif technique in ("daliuren", "qimen") and profile:
+        for key in ("name", "gender"):
+            if not payload.get(key):
+                payload[key] = profile.get(key, "")
+        if not any(payload.get(k) for k in ("birth_datetime", "birth_year", "benming", "benming_gan", "xingnian")):
+            payload["birth_datetime"] = profile.get("birth_datetime", "")
     elif technique == "hepan":
         a_id = _check_profile_id(payload.get("profile_a_id"))
         b_id = _check_profile_id(payload.get("profile_b_id"))
@@ -643,15 +649,45 @@ async def chat_send(session_id: int, request: Request):
             else:
                 qm_dt = datetime.now()
             qm_method = "chaibu" if "拆补" in content else "zhirun"
-            res = qimen.calculate({
+            qm_payload = {
                 "datetime": qm_dt.strftime("%Y-%m-%d %H:%M"),
                 "method": qm_method,
                 "question": content,
-            })
+            }
+            if profile:
+                if profile.get("birth_datetime"):
+                    qm_payload["birth_datetime"] = profile["birth_datetime"]
+                if profile.get("gender"):
+                    qm_payload["gender"] = profile["gender"]
+                if profile.get("name"):
+                    qm_payload["name"] = profile["name"]
+            res = qimen.calculate(qm_payload)
             context_text = engine.result_context(res)
         except Exception:
             context_text = "用户正在以奇门遁甲问事。如用户给出起局时间与所问事项，可按超神接气置闰或拆补定局，布九宫星门神后依用神论断。"
-    elif technique in ("meihua", "liuyao", "daliuren"):
+    elif technique == "daliuren":
+        try:
+            m = re.search(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?\s*(?:(\d{1,2})[:时点](\d{1,2})?)?", content)
+            if m:
+                y, mo, dd = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                hh = int(m.group(4)) if m.group(4) else 12
+                mi = int(m.group(5)) if m.group(5) else 0
+                lr_dt = datetime(y, mo, dd, hh, mi)
+            else:
+                lr_dt = datetime.now()
+            lr_payload = {"datetime": lr_dt.strftime("%Y-%m-%d %H:%M"), "question": content}
+            if profile:
+                if profile.get("birth_datetime"):
+                    lr_payload["birth_datetime"] = profile["birth_datetime"]
+                if profile.get("gender"):
+                    lr_payload["gender"] = profile["gender"]
+                if profile.get("name"):
+                    lr_payload["name"] = profile["name"]
+            res = daliuren.calculate(lr_payload)
+            context_text = engine.result_context(res)
+        except Exception:
+            context_text = "用户正在以大六壬问事。如用户给出起课时间与所问事项，可按月将加时布天地盘、立四课取三传并参本命行年论断。"
+    elif technique in ("meihua", "liuyao"):
         context_text = "用户正在以" + engine.TECHNIQUE_LABELS.get(technique, technique) + "方式问事。如用户给出数字或具体问题，可结合卦理进行推演并说明方法。"
     resource_text = engine.build_resource_context(resources)
 

@@ -96,6 +96,33 @@ def _palace(chart: dict[str, Any], gong: int) -> dict[str, Any]:
     return next(p for p in chart["palaces"] if p["gong"] == gong)
 
 
+def _gz_xun_yi(gz: str) -> str:
+    from .. import calendar as cal
+    gz = str(gz or "")
+    if len(gz) != 2:
+        return "戊"
+    for i in range(60):
+        if cal.ganzhi_of_index(i) == gz:
+            head = cal.ganzhi_of_index(i - i % 10)
+            return C.JIA_XUN[head]
+    return "戊"
+
+
+def _palace_relation(a: dict[str, Any], b: dict[str, Any], a_label: str, b_label: str) -> str:
+    if a["gong"] == b["gong"]:
+        return f"{a_label}与{b_label}同宫，气机相并"
+    ae, be = a["element"], b["element"]
+    if C.ELEMENT_GENERATES[ae] == be:
+        return f"{a_label}生{b_label}"
+    if C.ELEMENT_GENERATES[be] == ae:
+        return f"{b_label}生{a_label}"
+    if C.ELEMENT_CONTROLS[ae] == be:
+        return f"{a_label}克{b_label}"
+    if C.ELEMENT_CONTROLS[be] == ae:
+        return f"{b_label}克{a_label}"
+    return f"{a_label}与{b_label}比和"
+
+
 def _add_pattern(patterns: list[dict[str, Any]], palace_patterns: dict[int, list[str]],
                  name: str, kind: str, level: str, gong: int | None,
                  source: str, text: str) -> None:
@@ -115,7 +142,8 @@ def _add_pattern(patterns: list[dict[str, Any]], palace_patterns: dict[int, list
         palace_patterns[gong].append(name)
 
 
-def analyze(chart: dict[str, Any]) -> dict[str, Any]:
+def analyze(chart: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
+    context = context or {}
     fp = chart["pillars"]
     year_gz, month_gz = fp["year"]["gz"], fp["month"]["gz"]
     year_stem, month_stem = year_gz[0], month_gz[0]
@@ -401,6 +429,62 @@ def analyze(chart: dict[str, Any]) -> dict[str, Any]:
             weight = 2 if pat["name"] in ("五不遇时", "伏吟", "反吟", "天网四张") else 1
             global_penalty -= weight
     raw_score = round(zhifu_p["score"] * 0.5 + zhishi_p["score"] * 0.3 + best_p["score"] * 0.2) + global_penalty
+
+    context = context or {}
+    bm_ctx = context.get("benming")
+    benming: dict[str, Any] | None = None
+    if bm_ctx:
+        year_gan = bm_ctx.get("gan") or ""
+        if year_gan == "甲":
+            eff_gan = _gz_xun_yi(bm_ctx.get("ganzhi") or "") if bm_ctx.get("ganzhi") else "戊"
+        else:
+            eff_gan = year_gan
+        bm_palace = next((p for p in chart["palaces"] if not p["is_center"] and eff_gan in p["tian_gan"]), None)
+        if bm_palace is None:
+            bm_palace = next((p for p in chart["palaces"] if eff_gan in p["tian_gan"]), None)
+        if bm_palace is not None:
+            p_el = bm_palace["element"]
+            s_el = C.STEM_ELEMENT[year_gan]
+            if C.ELEMENT_GENERATES[p_el] == s_el:
+                rel, rel_score = "宫生年干", 1
+            elif p_el == s_el:
+                rel, rel_score = "宫与年干比和", 1
+            elif C.ELEMENT_CONTROLS[p_el] == s_el:
+                rel, rel_score = "宫克年干", -1
+            elif C.ELEMENT_GENERATES[s_el] == p_el:
+                rel, rel_score = "年干生宫", 0
+            else:
+                rel, rel_score = "年干克宫", 0
+            benming = {
+                "gan": year_gan,
+                "effective_gan": eff_gan,
+                "ganzhi": bm_ctx.get("ganzhi", ""),
+                "branch": bm_ctx.get("branch", ""),
+                "birth_year": bm_ctx.get("birth_year"),
+                "source": bm_ctx.get("source", ""),
+                "gong": bm_palace["gong"],
+                "name": bm_palace["name"],
+                "direction": bm_palace["direction"],
+                "trigram": bm_palace["trigram"],
+                "element": bm_palace["element"],
+                "star": bm_palace["star"],
+                "gate": bm_palace["gate"],
+                "god": bm_palace["god"],
+                "tian_gan": bm_palace["tian_gan"],
+                "di_gan": bm_palace["di_gan"],
+                "star_state": bm_palace["star_state"],
+                "score": bm_palace["score"],
+                "flags": bm_palace["flags"],
+                "patterns": bm_palace["pattern_names"],
+                "kong": bm_palace["kong"],
+                "horse": bm_palace["horse"],
+                "relation": rel,
+                "relation_score": rel_score,
+            }
+    if benming:
+        adj = max(-3, min(3, int(round(benming["score"] * 0.4))))
+        benming["fortune_adjust"] = adj
+        raw_score += adj
     if raw_score >= 6:
         level, label = 5, "上吉"
     elif raw_score >= 3:
@@ -422,13 +506,49 @@ def analyze(chart: dict[str, Any]) -> dict[str, Any]:
     if not lucky:
         lucky = sorted((p for p in chart["palaces"] if not p["is_center"]), key=lambda x: x["score"], reverse=True)[:2]
 
+    dir_ctx = context.get("direction")
+    direction_info: dict[str, Any] | None = None
+    if dir_ctx:
+        dp = _palace(chart, dir_ctx["palace"])
+        direction_info = {
+            "text": dir_ctx.get("text", ""),
+            "direction": dir_ctx.get("direction", ""),
+            "gong": dp["gong"],
+            "name": dp["name"],
+            "palace_direction": dp["direction"],
+            "star": dp["star"],
+            "gate": dp["gate"],
+            "god": dp["god"],
+            "tian_gan": dp["tian_gan"],
+            "di_gan": dp["di_gan"],
+            "star_state": dp["star_state"],
+            "score": dp["score"],
+            "flags": dp["flags"],
+            "patterns": dp["pattern_names"],
+            "kong": dp["kong"],
+            "horse": dp["horse"],
+            "is_center": dp["is_center"],
+        }
+
     # 用神提示
     question = chart.get("question") or ""
     topic = None
-    for keywords, rule in C.YONGSHEN_TOPICS:
-        if any(k in question for k in keywords):
-            topic = rule
-            break
+    explicit = str(context.get("topic") or "").strip()
+    if explicit and explicit not in ("自动", "自动识别", "auto"):
+        for keywords, rule in C.YONGSHEN_TOPICS:
+            if explicit == rule["topic"]:
+                topic = rule
+                break
+        if topic is None:
+            for keywords, rule in C.YONGSHEN_TOPICS:
+                if any(k in explicit for k in keywords):
+                    topic = rule
+                    break
+    if topic is None:
+        for keywords, rule in C.YONGSHEN_TOPICS:
+            if any(k in question for k in keywords):
+                topic = rule
+                break
     yongshen_palaces: list[dict[str, Any]] = []
     if topic:
         for p in chart["palaces"]:
@@ -461,6 +581,17 @@ def analyze(chart: dict[str, Any]) -> dict[str, Any]:
                 })
         yongshen_palaces.sort(key=lambda x: x["score"], reverse=True)
 
+    if yongshen_palaces:
+        ys_top = _palace(chart, yongshen_palaces[0]["gong"])
+        if benming:
+            benming["yongshen_relation"] = _palace_relation(
+                _palace(chart, benming["gong"]), ys_top, "年命宫", "用神宫"
+            )
+        if direction_info:
+            direction_info["yongshen_relation"] = _palace_relation(
+                _palace(chart, direction_info["gong"]), ys_top, "方位宫", "用神宫"
+            )
+
     def brief(p: dict[str, Any]) -> dict[str, Any]:
         return {
             "gong": p["gong"],
@@ -479,6 +610,36 @@ def analyze(chart: dict[str, Any]) -> dict[str, Any]:
     cautions: list[str] = []
     if topic:
         highlights.append(f"所问取{topic['topic']}用神，{topic['desc']}")
+    if benming:
+        bm_line = (
+            f"本命年干{benming['gan']}落{benming['name']}，门{benming['gate']} 星{benming['star']} "
+            f"神{benming['god']}，宫评{benming['score']}，{benming['relation']}"
+        )
+        if benming.get("yongshen_relation"):
+            bm_line += f"，{benming['yongshen_relation']}"
+        highlights.append(bm_line)
+        if benming["flags"]:
+            cautions.append(f"本命宫见{'、'.join(dict.fromkeys(benming['flags']))}")
+        if benming["kong"]:
+            cautions.append("本命年干所落之宫逢空亡，谋为易成虚象")
+        if benming["score"] < 0:
+            cautions.append(f"本命年干{benming['gan']}所落{benming['name']}宫评偏低，谋事宜慎")
+    if direction_info:
+        if direction_info["is_center"]:
+            dir_line = f"方位{direction_info['text']}属中五宫，无门无星，寄坤二宫参看"
+        else:
+            dir_line = (
+                f"方位{direction_info['text']}属{direction_info['name']}，门{direction_info['gate']} "
+                f"星{direction_info['star']} 神{direction_info['god']}，宫评{direction_info['score']}"
+            )
+        if direction_info.get("yongshen_relation"):
+            dir_line += f"，{direction_info['yongshen_relation']}"
+        if direction_info["is_center"] or direction_info["score"] >= 0:
+            highlights.append(dir_line)
+        else:
+            cautions.append(dir_line)
+        if direction_info["flags"]:
+            cautions.append(f"方位宫见{'、'.join(dict.fromkeys(direction_info['flags']))}")
     for p in lucky[:2]:
         tags = []
         if any(tg in ("乙", "丙", "丁") for tg in p["tian_gan"]):
@@ -522,6 +683,9 @@ def analyze(chart: dict[str, Any]) -> dict[str, Any]:
             "desc": topic["desc"] if topic else "未识别具体占问事项，以三吉门得奇、旺相无迫之宫为吉方。",
             "palaces": yongshen_palaces[:5] if yongshen_palaces else [brief(p) for p in lucky],
         },
+        "benming": benming,
+        "direction": direction_info,
+        "waijing": context.get("waijing") or "",
         "highlights": highlights[:8],
         "cautions": cautions[:8],
     }
