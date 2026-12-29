@@ -15,7 +15,7 @@ from . import database as db
 from .ai import client as ai_client
 from .ai import prompts
 from .config import BOOK_META, TECHNIQUES, WEB_DIR
-from .core import bazi, calendar as cal, engine
+from .core import bazi, calendar as cal, engine, ziwei
 from .knowledge import library
 from .textutil import StreamSanitizer, sanitize_payload, sanitize_text
 
@@ -82,6 +82,8 @@ CHAT_DOMAIN_TERMS = [
     "姓名", "体用", "卦象", "本卦", "变卦", "动爻", "世应", "六亲", "六神",
     "合盘", "合婚", "夫妻宫", "配偶宫", "配偶星", "日支",
     "六壬", "月将", "天地盘", "四课", "三传", "发用", "课体", "天将", "贵人", "空亡", "遁干", "涉害", "昴星",
+    "紫微", "紫微斗数", "命宫", "身宫", "五行局", "四化", "化禄", "化权", "化科", "化忌", "三方四正",
+    "十二宫", "大限", "小限", "流年", "庙旺", "落陷", "星系", "格局", "命主", "身主", "夫妻宫", "官禄宫", "财帛宫",
 ]
 
 
@@ -100,7 +102,7 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
     if not focus_profile:
         focus_profile = profile
     if not focus_profile and len(profiles) == 1 and (
-        technique == "bazi" or any(k in content for k in ("我的", "命盘", "档案", "八字", "命主"))
+        technique in ("bazi", "ziwei") or any(k in content for k in ("我的", "命盘", "档案", "八字", "命主"))
     ):
         focus_profile = profiles[0]
 
@@ -147,7 +149,9 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
         add_reading(db.get_reading(int(m.group(1))))
 
     tech_hint = None
-    if any(k in content for k in ("六壬", "四课", "三传", "月将", "课体")):
+    if any(k in content for k in ("紫微", "命宫", "身宫", "四化", "三方四正", "大限", "流年命宫")):
+        tech_hint = "ziwei"
+    elif any(k in content for k in ("六壬", "四课", "三传", "月将", "课体")):
         tech_hint = "daliuren"
     elif any(k in content for k in ("梅花", "起卦", "梅花易数")):
         tech_hint = "meihua"
@@ -402,7 +406,7 @@ async def reading_calculate(request: Request) -> dict[str, Any]:
     payload = dict(body.get("input") or {})
     profile_id = _check_profile_id(body.get("profile_id"))
     profile = db.get_profile(profile_id) if profile_id else None
-    if technique == "bazi":
+    if technique in ("bazi", "ziwei"):
         if profile:
             for key in ("name", "gender", "birth_datetime", "calendar", "city"):
                 if not payload.get(key):
@@ -606,6 +610,19 @@ async def chat_send(session_id: int, request: Request):
             context_text = engine.result_context(res)
         except Exception:
             context_text = ""
+    elif technique == "ziwei":
+        if profile:
+            try:
+                res = ziwei.calculate({
+                    "name": profile["name"],
+                    "gender": profile["gender"],
+                    "birth_datetime": profile["birth_datetime"],
+                })
+                context_text = engine.result_context(res)
+            except Exception:
+                context_text = ""
+        if not context_text:
+            context_text = "用户当前以紫微斗数问命。如用户给出出生年月日时与性别，可按紫微斗数安星法为其排盘并解读。"
     elif technique in ("meihua", "liuyao", "daliuren"):
         context_text = "用户正在以" + engine.TECHNIQUE_LABELS.get(technique, technique) + "方式问事。如用户给出数字或具体问题，可结合卦理进行推演并说明方法。"
     resource_text = engine.build_resource_context(resources)

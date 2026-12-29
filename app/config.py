@@ -74,6 +74,14 @@ TECHNIQUES = [
         "mode": "question",
         "tier": "advanced",
     },
+    {
+        "id": "ziwei",
+        "name": "紫微斗数",
+        "short": "星曜安盘",
+        "desc": "以农历生月生日生时定命身十二宫，安十四主星与四化，布大限流年，参三方四正与格局。",
+        "mode": "profile",
+        "tier": "advanced",
+    },
 ]
 
 BOOK_META = {

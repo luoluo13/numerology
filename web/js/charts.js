@@ -502,6 +502,147 @@ function renderDaliurenVisual(r) {
   `;
 }
 
+const ZW_POS = {
+  5: [1, 1], 6: [1, 2], 7: [1, 3], 8: [1, 4],
+  4: [2, 1], 9: [2, 4],
+  3: [3, 1], 10: [3, 4],
+  2: [4, 1], 1: [4, 2], 0: [4, 3], 11: [4, 4],
+};
+const ZW_HUA_CLS = { 禄: "lu", 权: "quan", 科: "ke", 忌: "ji" };
+const ZW_LEVEL_CLS = { excellent: "jade", good: "gold", neutral: "", caution: "red" };
+
+function zwStarTag(s, extra = "") {
+  const hua = s.sihua ? `<i class="zw-hua hua-${ZW_HUA_CLS[s.sihua] || ""}">${escapeHtml(s.sihua)}</i>` : "";
+  const br = s.brightness ? `<small>${escapeHtml(s.brightness)}</small>` : "";
+  return `<span class="zw-star ${extra}">${escapeHtml(s.name)}${br}${hua}</span>`;
+}
+
+function renderZiweiVisual(r) {
+  const palaces = r.palaces || [];
+  const byBranch = {};
+  palaces.forEach((p) => { byBranch[p.branch_idx] = p; });
+  const curDx = r.current_daxian;
+  const cells = Object.entries(ZW_POS).map(([br, pos]) => {
+    const p = byBranch[Number(br)];
+    if (!p) return "";
+    const dx = p.da_xian;
+    const isCur = !!(curDx && dx && curDx.order === dx.order);
+    const major = (p.major || []).map((s) => zwStarTag(s, "major")).join("");
+    const lucky = (p.lucky || []).map((s) => zwStarTag(s, "lucky")).join("");
+    const sha = (p.sha || []).map((s) => zwStarTag(s, "sha")).join("");
+    const misc = (p.misc || []).map((s) => escapeHtml(s.name)).join(" ");
+    return `<div class="zw-cell ${p.is_ming ? "ming" : ""} ${p.is_shen ? "shen" : ""} ${isCur ? "current-dx" : ""}" style="grid-row:${pos[0]};grid-column:${pos[1]}">
+      <div class="zw-cell-head">
+        <span class="zw-pname">${escapeHtml(p.name)}</span>
+        <span class="zw-tags">${p.is_ming ? '<b class="zt ming">命</b>' : ""}${p.is_shen ? '<b class="zt shen">身</b>' : ""}</span>
+      </div>
+      <div class="zw-stars">${major}${lucky}${sha}</div>
+      ${misc ? `<div class="zw-misc">${misc}</div>` : ""}
+      <div class="zw-cell-foot">
+        <span class="zw-gz">${escapeHtml(p.stem)}${escapeHtml(p.branch)}</span>
+        ${dx ? `<span class="zw-dxrange">${dx.start_age}至${dx.end_age}</span>` : ""}
+      </div>
+    </div>`;
+  }).join("");
+
+  const sihuaChips = (r.sihua || []).map((h) => `<span class="zw-hua-chip hua-${ZW_HUA_CLS[h.hua] || ""}">化${escapeHtml(h.hua)} ${escapeHtml(h.star)} ${escapeHtml(h.palace)}</span>`).join("");
+  const center = `<div class="zw-center" style="grid-row:2 / span 2;grid-column:2 / span 2">
+    <div class="zw-center-head">
+      <b>${escapeHtml(r.name)}</b>
+      <span>${escapeHtml(r.yinyang)} · ${escapeHtml(r.wuxing_ju?.name || "")}</span>
+    </div>
+    <div class="zw-center-grid">
+      <div><small>命宫</small><b>${escapeHtml(r.ming_gong || "")}</b></div>
+      <div><small>身宫</small><b>${escapeHtml(r.shen_gong || "")}</b></div>
+      <div><small>命主</small><b>${escapeHtml(r.ming_zhu || "")}</b></div>
+      <div><small>身主</small><b>${escapeHtml(r.shen_zhu || "")}</b></div>
+      <div><small>紫微</small><b>${escapeHtml(r.ziwei_branch || "")}</b></div>
+      <div><small>天府</small><b>${escapeHtml(r.tianfu_branch || "")}</b></div>
+    </div>
+    <div class="zw-center-sihua">${sihuaChips}</div>
+    <div class="zw-center-foot">${escapeHtml(r.lunar?.text || "")} ${escapeHtml(r.birth?.hour_name || "")}<br>
+      当前虚岁 ${r.current_age ?? ""} · ${curDx ? escapeHtml(curDx.palace) + "大限" : "未入大限"}</div>
+  </div>`;
+
+  const dxItems = (r.da_xian || []).map((d) => `
+    <div class="zw-dx-item ${curDx && curDx.order === d.order ? "current" : ""}">
+      <b>${d.start_age}-${d.end_age}岁</b>
+      <span>${escapeHtml(d.palace)} ${escapeHtml(d.branch)}</span>
+      <small>第${d.order + 1}限</small>
+    </div>`).join("");
+
+  const huaRows = (r.sihua || []).map((h) => `
+    <div class="kv"><span><i class="zw-hua-dot hua-${ZW_HUA_CLS[h.hua] || ""}"></i>化${escapeHtml(h.hua)}</span>
+    <span>${escapeHtml(h.star)}落${escapeHtml(h.palace)} ${escapeHtml(h.branch)}位</span></div>`).join("");
+
+  const ln = r.liunian || {};
+  const lnHua = (ln.sihua || []).map((h) => `<span class="chip">化${escapeHtml(h.hua)} ${escapeHtml(h.star)}</span>`).join("");
+
+  const patternsHtml = (r.patterns || []).length ? `
+    <div class="paper-card info-card zw-patterns">
+      <h3>格局辨识</h3>
+      ${r.patterns.map((p) => {
+        const cond = p.conditions || {};
+        const block = (label, list, cls) => (list || []).length
+          ? `<div class="zw-cond ${cls}"><span>${label}</span>${list.map((x) => escapeHtml(x)).join("；")}</div>` : "";
+        return `<div class="zw-pattern">
+          <div class="zw-pattern-head">
+            <b>${escapeHtml(p.name)}</b>
+            <span class="chip ${ZW_LEVEL_CLS[p.level] || ""}">${escapeHtml(p.level_label || "")}</span>
+            <span class="src">${escapeHtml(p.source || "")}</span>
+          </div>
+          <p>${escapeHtml(p.description || "")}</p>
+          ${block("成立", cond.required, "ok")}
+          ${block("加分", cond.bonus, "bonus")}
+          ${block("破格", cond.breaking, "break")}
+        </div>`;
+      }).join("")}
+    </div>` : "";
+
+  return `
+    <div class="paper-card result-hero">
+      <div class="rh-main">
+        <h2>${escapeHtml(r.name)} 紫微斗数命盘</h2>
+        <p>${escapeHtml(r.gender)}命，${escapeHtml(r.yinyang)}，${escapeHtml(r.birth?.solar || "")}，${escapeHtml(r.lunar?.text || "")}，${escapeHtml(r.birth?.hour_name || "")}。${escapeHtml(r.summary || "")}</p>
+      </div>
+      <div class="result-stamp">${escapeHtml(r.wuxing_ju?.name || "命盘")}<small>五行局</small></div>
+    </div>
+
+    <div class="paper-card zw-board-card">
+      <div class="zw-board-scroll">
+        <div class="zw-board">${cells}${center}</div>
+      </div>
+    </div>
+
+    <div class="info-grid">
+      <div class="paper-card info-card">
+        <h3>命盘要素</h3>
+        <div class="kv"><span>公历</span><span>${escapeHtml(r.birth?.solar || "")} ${escapeHtml(r.birth?.hour_name || "")}</span></div>
+        <div class="kv"><span>农历</span><span>${escapeHtml(r.lunar?.text || "")}</span></div>
+        <div class="kv"><span>命宫身宫</span><span>命宫${escapeHtml(r.ming_branch_name || "")}，身宫${escapeHtml(r.shen_branch_name || "")}</span></div>
+        <div class="kv"><span>五行局</span><span>${escapeHtml(r.wuxing_ju?.name || "")}，大限${escapeHtml(r.direction || "")}</span></div>
+        <div class="kv"><span>命主身主</span><span>命主${escapeHtml(r.ming_zhu || "")}，身主${escapeHtml(r.shen_zhu || "")}</span></div>
+        <div class="kv"><span>紫微天府</span><span>紫微在${escapeHtml(r.ziwei_branch || "")}，天府在${escapeHtml(r.tianfu_branch || "")}</span></div>
+        <div class="kv"><span>当前大限</span><span>${curDx ? `${curDx.start_age}至${curDx.end_age}岁，${escapeHtml(curDx.palace)}${escapeHtml(curDx.branch)}位` : "未入大限"}</span></div>
+        <div class="kv"><span>流年</span><span>${ln.year || ""}年 ${escapeHtml(ln.gz || "")}，流年命宫在${escapeHtml(ln.ming_palace || "")}${escapeHtml(ln.ming_branch || "")}位</span></div>
+      </div>
+      <div class="paper-card info-card">
+        <h3>生年四化</h3>
+        ${huaRows || '<div class="kv"><span>四化</span><span>无</span></div>'}
+        ${lnHua ? `<div class="kv"><span>流年四化</span><span class="tag-row" style="margin:0">${lnHua}</span></div>` : ""}
+      </div>
+    </div>
+
+    <div class="paper-card info-card">
+      <h3>大限排布</h3>
+      <div class="zw-dx-strip">${dxItems}</div>
+    </div>
+
+    ${patternsHtml}
+    ${renderSections(r.sections)}
+  `;
+}
+
 export function renderResult(result, options = {}) {
   if (!result) return "";
   const tech = result.technique;
@@ -512,6 +653,7 @@ export function renderResult(result, options = {}) {
   else if (tech === "xingming") visual = renderXingmingVisual(result);
   else if (tech === "hepan") visual = renderHepanVisual(result);
   else if (tech === "daliuren") visual = renderDaliurenVisual(result);
+  else if (tech === "ziwei") visual = renderZiweiVisual(result);
   return `${visual}${renderAiPanel(options.readingId, options.aiText || "", !!options.configured)}`;
 }
 

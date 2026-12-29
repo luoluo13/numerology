@@ -341,6 +341,24 @@ def _new_moon_jde(k: int) -> float:
         + 0.00003 * math.sin(mp - m + 2 * f) - 0.00002 * math.sin(mp - m - 2 * f)
         - 0.00002 * math.sin(3 * mp + m) + 0.00002 * math.sin(4 * mp)
     )
+    # 行星摄动修正，用于消除新月时刻数分钟级偏差，避免朔日跨午夜时日期错位
+    planetary = (
+        (299.77 + 0.107408 * k - 0.009173 * t * t, 0.000325),
+        (251.88 + 0.016321 * k, 0.000165),
+        (251.83 + 26.651886 * k, 0.000164),
+        (349.42 + 36.412478 * k, 0.000126),
+        (84.66 + 18.206239 * k, 0.000110),
+        (141.74 + 53.303771 * k, 0.000062),
+        (207.14 + 2.453732 * k, 0.000060),
+        (154.84 + 7.306860 * k, 0.000056),
+        (34.52 + 27.261239 * k, 0.000047),
+        (207.19 + 0.121824 * k, 0.000042),
+        (291.34 + 1.844379 * k, 0.000040),
+        (161.72 + 24.198154 * k, 0.000037),
+        (239.56 + 25.513099 * k, 0.000035),
+        (331.55 + 3.592518 * k, 0.000023),
+    )
+    corr += sum(amp * math.sin(math.radians(arg)) for arg, amp in planetary)
     return jde + corr
 
 
@@ -397,12 +415,15 @@ def lunar_date(dt: datetime) -> dict:
     prev_num = 11
     prev_ly = ws_year
     leap_used = False
+    # 一岁从今年冬至所在月到明年冬至所在月：十三个月方有闰月，十二个月不置闰。
+    # 若只按月内无中气判断，遇中气与合朔同日的年份会误置闰月。
+    need_leap = (k_next11 - k11) == 13
     for k in range(k11, k_next11):
         start = _new_moon_beijing(k)
         end = _new_moon_beijing(k + 1)
-        # 农历以朔日整日为月首，节气与朔同日时归入新月，故按日期比较
+        # 农历以朔日整日为月首，中气与合朔同日时归入新月，故按日期比较
         has_major = any(start.date() <= term.date() < end.date() for term in major_terms)
-        is_leap = not has_major and not leap_used
+        is_leap = need_leap and not has_major and not leap_used
         if k == k11:
             num, ly = 11, ws_year
         elif is_leap:
@@ -422,6 +443,7 @@ def lunar_date(dt: datetime) -> dict:
                 "day": day,
                 "is_leap": is_leap,
                 "month_name": month_name,
+                "day_name": day_name,
                 "year_gz": year_ganzhi(ly)[2],
                 "text": f"农历{year_ganzhi(ly)[2]}年{month_name}{day_name}",
             }

@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from ..textutil import sanitize_text
-from . import bazi, daliuren, hepan, liuyao, meihua, xingming
+from . import bazi, daliuren, hepan, liuyao, meihua, xingming, ziwei
 
 TECHNIQUE_LABELS = {
     "bazi": "八字命盘",
@@ -14,6 +14,7 @@ TECHNIQUE_LABELS = {
     "xingming": "姓名五格",
     "hepan": "双人合盘",
     "daliuren": "大六壬问卦",
+    "ziwei": "紫微斗数",
 }
 
 
@@ -30,12 +31,16 @@ def calculate(technique: str, payload: dict[str, Any]) -> dict[str, Any]:
         return hepan.calculate(payload)
     if technique == "daliuren":
         return daliuren.calculate(payload)
+    if technique == "ziwei":
+        return ziwei.calculate(payload)
     raise ValueError(f"暂不支持该推演方式：{technique}")
 
 
 def reading_title(technique: str, payload: dict[str, Any], result: dict[str, Any]) -> str:
     if technique == "bazi":
         return f"{result.get('name', '命主')}的八字命盘"
+    if technique == "ziwei":
+        return f"{result.get('name', '命主')}的紫微命盘"
     if technique == "xingming":
         return f"{result.get('name', '')}的姓名五格"
     if technique == "hepan":
@@ -180,6 +185,53 @@ def result_context(result: dict[str, Any]) -> str:
             f"大运流年 {fortune.get('summary', '')}",
             f"要点 {'；'.join(result.get('highlights') or [])}",
             f"留意 {'；'.join(result.get('cautions') or [])}",
+        ])
+    if tech == "ziwei":
+        palaces = result.get("palaces", [])
+        palace_by_name = {p.get("name"): p for p in palaces}
+
+        def pal_text(name: str) -> str:
+            p = palace_by_name.get(name) or {}
+            major = "、".join(
+                s["name"] + (s.get("brightness") or "") + ("化" + s["sihua"] if s.get("sihua") else "")
+                for s in p.get("major", [])
+            ) or "无"
+            lucky = "、".join(s["name"] for s in p.get("lucky", []))
+            sha = "、".join(s["name"] for s in p.get("sha", []))
+            extra = ""
+            if lucky:
+                extra += f" 吉星{lucky}"
+            if sha:
+                extra += f" 煞星{sha}"
+            return f"{name}{p.get('stem', '')}{p.get('branch', '')} 主星{major}{extra}"
+
+        sanfang = "；".join(pal_text(n) for n in ("命宫", "财帛宫", "官禄宫", "迁移宫"))
+        all_palaces = "；".join(
+            f"{p['name']}主星{'、'.join(s['name'] + (s.get('brightness') or '') + ('化' + s['sihua'] if s.get('sihua') else '') for s in p.get('major', [])) or '无'}"
+            for p in palaces
+        )
+        sihua_txt = "；".join(
+            f"化{h['hua']} {h['star']}落{h['palace']}{h['branch']}" for h in result.get("sihua", [])
+        )
+        patterns_txt = "；".join(
+            f"{p['name']}（{p.get('level_label', '')}）" for p in result.get("patterns", [])
+        ) or "未见常见成格"
+        dx = result.get("current_daxian")
+        dx_txt = (
+            f"第{dx['order'] + 1}限 {dx['start_age']}至{dx['end_age']}岁 {dx['palace']}{dx['branch']}位"
+            if dx else "未入大限"
+        )
+        ln = result.get("liunian", {})
+        return "\n".join([
+            f"姓名 {result.get('name')} 性别 {result.get('gender')} {result.get('yinyang')} 出生 {result.get('birth', {}).get('text')}",
+            f"农历 {result.get('lunar', {}).get('text')} 时辰 {result.get('birth', {}).get('hour_name')} 年干支 {result.get('year_gz')}",
+            f"命宫 {result.get('ming_branch_name')}宫 身宫 {result.get('shen_branch_name')}宫 五行局 {result.get('wuxing_ju', {}).get('name')} 命主 {result.get('ming_zhu')} 身主 {result.get('shen_zhu')} 紫微在{result.get('ziwei_branch')} 天府在{result.get('tianfu_branch')} 大限{result.get('direction')}",
+            f"命宫三方四正 {sanfang}",
+            f"十二宫主星 {all_palaces}",
+            f"生年四化 {sihua_txt}",
+            f"格局 {patterns_txt}",
+            f"当前虚岁 {result.get('current_age')} 当前大限 {dx_txt}",
+            f"当前流年 {ln.get('year')} {ln.get('gz')} 流年命宫在{ln.get('ming_palace', '')}{ln.get('ming_branch', '')}位",
         ])
     return ""
 
@@ -420,6 +472,27 @@ def offline_reply(question: str, profile: dict[str, Any] | None, technique: str)
     q = (question or "").strip()
     if technique == "bazi":
         return _bazi_offline_answer(profile, q)
+    if technique == "ziwei":
+        payload = None
+        if profile:
+            payload = {
+                "name": profile.get("name"),
+                "gender": profile.get("gender"),
+                "birth_datetime": profile.get("birth_datetime"),
+            }
+        else:
+            payload = _extract_birth(q)
+        if not payload:
+            return sanitize_text(
+                "当前处于本地推演模式，尚未配置大模型接口。\n\n"
+                "若要推演紫微斗数，请先指定命主档案，或直接告诉我出生年月日时与性别，"
+                "例如 1990年6月15日10点30分 男。"
+            )
+        try:
+            res = ziwei.calculate(payload)
+        except ValueError as exc:
+            return sanitize_text(f"出生信息无法排盘：{exc}")
+        return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
     if technique == "hepan":
         return sanitize_text(
             "合盘分析需要同时读取两位命主档案。请前往快速推演，选择合盘分析，分别选定甲主与乙主后即可生成本地公式合盘。"

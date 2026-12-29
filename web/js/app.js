@@ -23,14 +23,14 @@ const state = {
   library: { books: [], book: "全部", query: "", results: null, loading: false },
   chat: { currentId: null, messages: [], technique: "bazi", profileId: null, sending: false },
   liuyao: { coins: [], sums: [], busy: false },
-  lastInputs: { bazi: null, meihua: null, liuyao: null, xingming: null, hepan: null, daliuren: null },
+  lastInputs: { bazi: null, meihua: null, liuyao: null, xingming: null, hepan: null, daliuren: null, ziwei: null },
 };
 
 const ROUTE_META = {
   home: ["推演台", "观象知几，演数明理"],
   chat: ["对话问命", "与玄枢自然交谈，随时推演"],
   workspace: ["快速推演", "公式化排盘，几息之间得见纲要"],
-  advanced: ["高级推演", "月将加时，天地盘上观课体"],
+  advanced: ["高级推演", "六壬观课，紫微安星，高阶术数推演"],
   profiles: ["命例档案", "保存命主信息，随时起盘问命"],
   records: ["推演记录", "回看每一次推演与解读"],
   library: ["典籍阁", "检索六部命理典籍原文"],
@@ -237,7 +237,7 @@ function renderHome(view) {
       <div class="hero-left">
         <span class="hero-eyebrow">周易命理 智能推演</span>
         <h2>一纸命盘<br>观<span class="accent">天地气机</span></h2>
-        <p class="hero-desc">融汇穷通宝鉴、滴天髓、三命通会、千里命稿、皇极经世书与六壬大全，既可公式化快速排盘，也可与玄枢自然对话，于五行生克之间观照自身。</p>
+        <p class="hero-desc">融汇穷通宝鉴、滴天髓、三命通会、千里命稿、皇极经世书、六壬大全与紫微斗数全书，既可公式化快速排盘，也可与玄枢自然对话，于五行星曜之间观照自身。</p>
         <div class="hero-actions">
           <button class="btn btn-primary btn-lg" id="hero-chat">${icon("chat")}开始对话问命</button>
           <button class="btn btn-ghost btn-lg" id="hero-workspace">${icon("bagua")}快速排盘</button>
@@ -278,7 +278,7 @@ function renderHome(view) {
     <div class="section-head" style="margin-top:36px">
       <div>
         <h2>高级推演</h2>
-        <p>三式绝学，起课布将，观事之成败吉凶</p>
+        <p>六壬课体与紫微星盘，观事之成败与命之格局</p>
       </div>
     </div>
     <div class="tech-grid tech-grid-advanced">
@@ -420,7 +420,7 @@ function renderWorkspaceResult() {
   } else {
     const tech = state.technique;
     const meta = TECH_META[tech];
-    const emptySeal = { bazi: "命", meihua: "易", liuyao: "卦", xingming: "名", hepan: "合", daliuren: "壬" }[tech] || "玄";
+    const emptySeal = { bazi: "命", meihua: "易", liuyao: "卦", xingming: "名", hepan: "合", daliuren: "壬", ziwei: "微" }[tech] || "玄";
     const emptyDesc = {
       bazi: "填写出生信息或从命例档案导入，排定四柱，观五行旺衰与调候喜用。",
       meihua: "写下所问之事，以数字或时间起卦，分明体用互变。",
@@ -428,6 +428,7 @@ function renderWorkspaceResult() {
       xingming: "输入姓名，依康熙笔画定五格，合三才五行与八十一数理。",
       hepan: "从命例档案任选两位命主，合参五行互补、日主十神、四柱合冲、日支宫位与运势节奏。",
       daliuren: "写下所问之事与起课时间，以月将加时布天地盘，立四课取三传，布十二天将定课体。",
+      ziwei: "填写公历出生时间或从命例档案导入，定命身十二宫，安十四主星与四化，布大限流年。",
     }[tech] || "";
     panel.innerHTML = `
       <div class="paper-card empty" style="padding:64px 24px">
@@ -451,6 +452,7 @@ function renderForm() {
   else if (tech === "liuyao") renderLiuyaoForm(box);
   else if (tech === "hepan") renderHepanForm(box);
   else if (tech === "daliuren") renderDaliurenForm(box);
+  else if (tech === "ziwei") renderZiweiForm(box);
   else renderXingmingForm(box);
 }
 
@@ -782,9 +784,83 @@ function renderDaliurenForm(box) {
   });
 }
 
+function renderZiweiForm(box) {
+  const pre = state.pendingProfileId ? state.profiles.find((p) => p.id === state.pendingProfileId) : null;
+  const last = state.lastInputs.ziwei || {};
+  const birth = pre ? pre.birth_datetime : (last.birth_datetime || "1990-01-01 12:00");
+  const [datePart, timePart] = birth.split(" ");
+  const name = pre ? pre.name : (last.name || "");
+  const gender = pre ? pre.gender : (last.gender || "男");
+  box.innerHTML = `
+    <h2>紫微斗数排盘</h2>
+    <p class="form-desc">以公历出生时间换算农历，定命身十二宫，安十四主星与四化，布大限流年。时辰以北京时间计。</p>
+    <div class="field">
+      <label>从命例档案导入</label>
+      <select class="select" id="zw-profile">${profileOptions(pre ? pre.id : null)}</select>
+    </div>
+    <div class="field">
+      <label>姓名或称呼</label>
+      <input class="input" id="zw-name" placeholder="例如 王明轩" value="${escapeHtml(name)}" />
+    </div>
+    <div class="field">
+      <label>性别</label>
+      <div class="segmented" id="zw-gender">
+        <button type="button" data-val="男" class="${gender === "男" ? "active" : ""}">男</button>
+        <button type="button" data-val="女" class="${gender === "女" ? "active" : ""}">女</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label>出生日期</label>
+        <input class="input" type="date" id="zw-date" min="1900-01-01" max="2100-12-31" value="${escapeHtml(datePart)}" />
+      </div>
+      <div class="field">
+        <label>出生时刻</label>
+        <input class="input" type="time" id="zw-time" value="${escapeHtml(timePart)}" />
+      </div>
+    </div>
+    <span class="hint">二十三时后按次日子时论；闰月十五日及以前归本月，十六日起归下月。</span>
+    <div class="form-actions">
+      <button class="btn btn-primary" id="zw-submit">${icon("star")}安星排盘</button>
+    </div>
+  `;
+  hydrateIcons(box);
+  let selectedProfile = pre ? pre.id : null;
+  const genderBox = $("#zw-gender", box);
+  $$("button", genderBox).forEach((b) => b.addEventListener("click", () => {
+    $$("button", genderBox).forEach((x) => x.classList.remove("active"));
+    b.classList.add("active");
+  }));
+  $("#zw-profile", box).addEventListener("change", (e) => {
+    const id = Number(e.target.value);
+    selectedProfile = id || null;
+    const p = state.profiles.find((x) => x.id === id);
+    if (p) {
+      $("#zw-name", box).value = p.name;
+      const [d, t] = p.birth_datetime.split(" ");
+      $("#zw-date", box).value = d;
+      $("#zw-time", box).value = t;
+      $$("button", genderBox).forEach((x) => x.classList.toggle("active", x.dataset.val === p.gender));
+    }
+  });
+  $("#zw-submit", box).addEventListener("click", async () => {
+    const dateVal = $("#zw-date", box).value;
+    const timeVal = $("#zw-time", box).value || "12:00";
+    if (!dateVal) { toast("请选择出生日期", "err"); return; }
+    const payload = {
+      name: $("#zw-name", box).value.trim() || "命主",
+      gender: $("button.active", genderBox)?.dataset.val || "男",
+      birth_datetime: `${dateVal} ${timeVal}`,
+      calendar: "公历",
+    };
+    state.lastInputs.ziwei = payload;
+    await submitReading("ziwei", payload, selectedProfile);
+  });
+}
+
 async function submitReading(technique, payload, profileId) {
   const panel = $("#result-panel");
-  const btnId = { bazi: "bazi", meihua: "mh", liuyao: "ly", xingming: "xm", hepan: "hp", daliuren: "lr" }[technique] || technique;
+  const btnId = { bazi: "bazi", meihua: "mh", liuyao: "ly", xingming: "xm", hepan: "hp", daliuren: "lr", ziwei: "zw" }[technique] || technique;
   const submitBtn = $(`#${btnId}-submit`);
   if (submitBtn) submitBtn.disabled = true;
   if (panel) panel.innerHTML = `<div class="paper-card empty" style="padding:60px 20px"><span class="spinner"></span><h3>正在推演</h3><p>排布干支，参详五行，请稍候</p></div>`;
@@ -1305,7 +1381,7 @@ function openProfileModal(profile) {
 /* ================= Records ================= */
 
 function renderRecords(view) {
-  const filters = [["all", "全部"], ["bazi", "八字命盘"], ["meihua", "梅花易数"], ["liuyao", "六爻问卦"], ["xingming", "姓名五格"], ["hepan", "合盘分析"], ["daliuren", "大六壬问卦"]];
+  const filters = [["all", "全部"], ["bazi", "八字命盘"], ["meihua", "梅花易数"], ["liuyao", "六爻问卦"], ["xingming", "姓名五格"], ["hepan", "合盘分析"], ["daliuren", "大六壬问卦"], ["ziwei", "紫微斗数"]];
   view.innerHTML = `
     <div class="page-head">
       <div>
