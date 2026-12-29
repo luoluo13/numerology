@@ -23,6 +23,7 @@ export const ICONS = {
   shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>',
   link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="4.2"/><circle cx="16" cy="12" r="4.2"/><path d="M12 8.8v6.4"/></svg>',
   star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.4 5.6L20 9.4l-4.2 3.8L17 19l-5-3-5 3 1.2-5.8L4 9.4l5.6-.8z"/><circle cx="12" cy="12" r="1.6"/></svg>',
+  grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/></svg>',
 };
 
 export function icon(name, cls = "") {
@@ -219,4 +220,5 @@ export const TECH_META = {
   hepan: { name: "合盘分析", short: "双人合参", icon: "link" },
   daliuren: { name: "大六壬问卦", short: "月将加时", icon: "compass", advanced: true },
   ziwei: { name: "紫微斗数", short: "星曜安盘", icon: "star", advanced: true },
+  qimen: { name: "奇门遁甲", short: "九宫排局", icon: "grid", advanced: true },
 };

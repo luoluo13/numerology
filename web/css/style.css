@@ -1234,3 +1234,72 @@ a { color: var(--cinnabar); text-decoration: none; }
   .zw-star { font-size: 11.5px; }
   .zw-pattern-head .src { margin-left: 0; width: 100%; }
 }
+
+/* ===== 高级推演 奇门遁甲 ===== */
+.qm-board-card { padding: 16px; }
+.qm-board-scroll { overflow-x: auto; }
+.qm-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(196px, auto)); gap: 6px; min-width: 720px; }
+.qm-cell { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 10px 8px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 253, 248, 0.9); position: relative; }
+.qm-cell.good { border-color: rgba(63, 107, 88, 0.42); background: linear-gradient(180deg, rgba(247, 251, 247, 0.96), rgba(236, 246, 239, 0.9)); }
+.qm-cell.bad { border-color: rgba(180, 67, 47, 0.36); background: linear-gradient(180deg, rgba(255, 249, 244, 0.96), rgba(250, 236, 228, 0.88)); }
+.qm-cell.kong { border-style: dashed; }
+.qm-cell-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.qm-god { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; padding: 1px 6px; border-radius: 99px; color: #fff; background: var(--jade); white-space: nowrap; }
+.qm-cell.bad .qm-god { background: var(--cinnabar); }
+.qm-cell.good .qm-god { background: var(--jade); }
+.qm-gname { font-size: 12.5px; font-weight: 700; color: var(--ink); letter-spacing: 0.5px; white-space: nowrap; }
+.qm-gname small { font-size: 10px; font-weight: 400; color: var(--ink-3); margin-left: 3px; }
+.qm-star-row { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+.qm-star { font-size: 16px; letter-spacing: 1px; color: var(--ink); }
+.qm-state { font-size: 10px; color: var(--ink-3); white-space: nowrap; }
+.qm-gan-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 6px; border-radius: 7px; background: rgba(247, 242, 229, 0.72); border: 1px solid var(--line); }
+.qm-tgan, .qm-dgan { font-size: 10.5px; color: var(--ink-3); white-space: nowrap; }
+.qm-tgan b, .qm-dgan b { font-size: 14px; color: var(--ink); letter-spacing: 1px; margin-left: 3px; }
+.qm-tgan b { color: var(--cinnabar-deep); }
+.qm-gate-row { display: flex; align-items: center; gap: 5px; }
+.qm-gate { font-size: 14px; font-weight: 700; letter-spacing: 1px; color: var(--ink); }
+.qm-gate.luck-吉 { color: #2f5a48; }
+.qm-gate.luck-凶 { color: var(--cinnabar-deep); }
+.qm-gate.luck-中 { color: #83652f; }
+.qm-mark { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; font-size: 10px; font-style: normal; border-radius: 50%; color: #fff; background: var(--ink-3); }
+.qm-mark.wang { background: var(--gold); }
+.qm-mark.kong { background: #8a7f6a; }
+.qm-mark.horse { background: #4a6c8c; }
+.qm-score { margin-left: auto; font-size: 11px; font-weight: 700; color: var(--ink-2); }
+.qm-tags { display: flex; flex-wrap: wrap; gap: 3px 4px; }
+.qm-tag { font-size: 10px; line-height: 1.5; padding: 0 5px; border-radius: 4px; background: var(--jade-soft); color: #2f5a48; white-space: nowrap; }
+.qm-tag.flag { background: var(--cinnabar-soft); color: var(--cinnabar-deep); }
+.qm-center { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 12px 13px; border-radius: 12px; border: 1px solid rgba(63, 107, 88, 0.24); background: linear-gradient(160deg, rgba(243, 247, 241, 0.96), rgba(251, 247, 235, 0.96)); }
+.qm-center-head { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.qm-center-head b { font-size: 21px; letter-spacing: 2px; color: var(--cinnabar-deep); }
+.qm-center-head span { font-size: 11px; color: var(--ink-3); letter-spacing: 0.5px; }
+.qm-center-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 6px; }
+.qm-center-grid > div { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 4px; border-radius: 8px; background: rgba(255, 253, 248, 0.76); border: 1px solid var(--line); }
+.qm-center-grid small { font-size: 10px; color: var(--ink-3); letter-spacing: 1px; }
+.qm-center-grid b { font-size: 13px; letter-spacing: 0.5px; }
+.qm-center-grid em { font-style: normal; font-size: 10px; color: var(--ink-3); }
+.qm-center-foot { margin-top: auto; display: flex; flex-direction: column; gap: 3px; align-items: center; text-align: center; font-size: 10.5px; line-height: 1.65; color: var(--ink-3); }
+.qm-center-foot b { color: var(--ink-2); }
+.qm-patterns { margin-top: 0; }
+.qm-pattern + .qm-pattern { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.qm-pattern-head { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.qm-pattern-head b { font-size: 14px; letter-spacing: 1px; color: var(--cinnabar-deep); }
+.qm-ppal { font-size: 11px; color: var(--ink-3); }
+.qm-pattern-head .src { margin-left: auto; font-size: 11px; color: var(--ink-3); }
+.qm-pattern p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.8; color: var(--ink-2); }
+.qm-ys-item { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; margin-top: 6px; border-radius: 8px; background: rgba(247, 242, 229, 0.62); border: 1px solid var(--line); }
+.qm-ys-item b { font-size: 12.5px; color: var(--ink); letter-spacing: 0.5px; }
+.qm-ys-item span { font-size: 11.5px; line-height: 1.7; color: var(--ink-2); }
+.qm-lucky { margin-top: 10px; }
+.qm-lucky small { display: block; margin-bottom: 5px; font-size: 11px; color: var(--ink-3); }
+
+@media (max-width: 680px) {
+  .qm-board-card { padding: 10px; }
+  .qm-board { min-width: 660px; grid-template-rows: repeat(3, minmax(184px, auto)); gap: 4px; }
+  .qm-cell { padding: 7px 7px 6px; }
+  .qm-star { font-size: 14px; }
+  .qm-center { padding: 8px 8px; gap: 6px; }
+  .qm-center-head b { font-size: 17px; }
+  .qm-center-grid b { font-size: 12px; }
+  .qm-pattern-head .src { margin-left: 0; width: 100%; }
+}

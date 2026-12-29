@@ -643,6 +643,137 @@ function renderZiweiVisual(r) {
   `;
 }
 
+const QM_POS = {
+  4: [1, 1], 9: [1, 2], 2: [1, 3],
+  3: [2, 1], 7: [2, 3],
+  8: [3, 1], 1: [3, 2], 6: [3, 3],
+};
+const QM_KIND_CLS = { 吉: "jade", 凶: "red", 中: "" };
+const QM_LEVEL_CLS = { great: "jade", good: "gold", bad: "red", caution: "red" };
+
+function renderQimenVisual(r) {
+  const palaces = r.palaces || [];
+  const byGong = {};
+  palaces.forEach((p) => { byGong[p.gong] = p; });
+  const centerPalace = byGong[5] || {};
+  const cells = Object.entries(QM_POS).map(([gong, pos]) => {
+    const p = byGong[Number(gong)];
+    if (!p) return "";
+    const scoreCls = p.score >= 3 ? "good" : (p.score <= -2 ? "bad" : "");
+    const tags = [];
+    (p.flags || []).forEach((f) => tags.push(`<span class="qm-tag flag">${escapeHtml(f)}</span>`));
+    (p.pattern_names || []).slice(0, 4).forEach((n) => tags.push(`<span class="qm-tag">${escapeHtml(n)}</span>`));
+    return `<div class="qm-cell ${scoreCls} ${p.kong ? "kong" : ""}" style="grid-row:${pos[0]};grid-column:${pos[1]}">
+      <div class="qm-cell-head">
+        <span class="qm-god">${escapeHtml(p.god || "")}</span>
+        <span class="qm-gname">${escapeHtml(p.name)}<small>${escapeHtml(p.direction || "")}方</small></span>
+      </div>
+      <div class="qm-star-row">
+        <b class="qm-star">${escapeHtml((p.stars || [p.star]).filter(Boolean).join(" "))}</b>
+        <span class="qm-state">${escapeHtml(p.star_state || "")}${p.star_luck ? "·" + escapeHtml(p.star_luck) : ""}</span>
+      </div>
+      <div class="qm-gan-row">
+        <span class="qm-tgan">天盘<b>${escapeHtml((p.tian_gan || []).join(" ") || "无")}</b></span>
+        <span class="qm-dgan">地盘<b>${escapeHtml(p.di_gan || "")}</b></span>
+      </div>
+      <div class="qm-gate-row">
+        <span class="qm-gate luck-${escapeHtml(p.gate_luck || "中")}">${escapeHtml(p.gate || "")}</span>
+        ${p.gate_wang ? '<span class="qm-mark wang">旺</span>' : ""}
+        ${p.kong ? '<span class="qm-mark kong">空</span>' : ""}
+        ${p.horse ? '<span class="qm-mark horse">马</span>' : ""}
+        <span class="qm-score">${p.score > 0 ? "+" : ""}${p.score}</span>
+      </div>
+      <div class="qm-tags">${tags.join("")}</div>
+    </div>`;
+  }).join("");
+
+  const ju = r.ju || {};
+  const solar = r.solar || {};
+  const xun = r.xun || {};
+  const zhifu = r.zhifu || {};
+  const zhishi = r.zhishi || {};
+  const fortune = r.fortune || {};
+  const center = `<div class="qm-center" style="grid-row:2;grid-column:2">
+    <div class="qm-center-head">
+      <b>${escapeHtml(ju.label || "")}</b>
+      <span>${escapeHtml(ju.method_label || "")} · ${escapeHtml(ju.yuan || "")}</span>
+    </div>
+    <div class="qm-center-grid">
+      <div><small>值符</small><b>${escapeHtml(zhifu.star || "")}</b><em>落${escapeHtml(zhifu.landed_name || "")}</em></div>
+      <div><small>值使</small><b>${escapeHtml(zhishi.gate || "")}</b><em>落${escapeHtml(zhishi.landed_name || "")}</em></div>
+      <div><small>旬首</small><b>${escapeHtml(xun.head || "")}</b><em>遁${escapeHtml(xun.yi || "")}</em></div>
+      <div><small>空亡</small><b>${escapeHtml((xun.kong || []).join(""))}</b><em>日空${escapeHtml((xun.day_kong || []).join(""))}</em></div>
+      <div><small>驿马</small><b>${escapeHtml(r.horse?.branch || "")}</b><em>${escapeHtml(r.horse?.name || "")}</em></div>
+      <div><small>节气</small><b>${escapeHtml(solar.term || "")}</b><em>${escapeHtml(ju.status || "")}</em></div>
+    </div>
+    <div class="qm-center-foot">
+      <span>中五宫属土 地盘<b>${escapeHtml(centerPalace.di_gan || "")}</b> 天禽寄坤二</span>
+      <span>${escapeHtml(solar.wang_gate || "")}当令 · 局评${escapeHtml(fortune.label || "")} ${fortune.score ?? ""}</span>
+    </div>
+  </div>`;
+
+  const patternHtml = (r.patterns || []).length ? `
+    <div class="paper-card info-card qm-patterns">
+      <h3>格局辨识</h3>
+      ${r.patterns.map((p) => `<div class="qm-pattern">
+        <div class="qm-pattern-head">
+          <span class="chip ${QM_LEVEL_CLS[p.level] || ""}">${escapeHtml(p.kind)}格</span>
+          <b>${escapeHtml(p.name)}</b>
+          <span class="qm-ppal">${escapeHtml(p.palace || "")}</span>
+          <span class="src">${escapeHtml(p.source || "")}</span>
+        </div>
+        <p>${escapeHtml(p.text || "")}</p>
+      </div>`).join("")}
+    </div>` : "";
+
+  const ys = r.yongshen || {};
+  const ysItems = (ys.palaces || []).map((x) => {
+    const reasons = (x.reasons || []).length ? `，取用${x.reasons.join("、")}` : "";
+    const summary = x.summary || `${x.name} ${x.direction || ""}方 门${x.gate || ""} 星${x.star || ""} 神${x.god || ""}，评分${x.score}`;
+    return `<div class="qm-ys-item"><b>${escapeHtml(x.name || "")}${escapeHtml(x.direction || "")}方</b><span>${escapeHtml(summary)}${escapeHtml(reasons)}</span></div>`;
+  }).join("");
+  const luckyChips = (r.lucky || []).map((p) => `<span class="chip gold">${escapeHtml(p.name)} ${escapeHtml(p.direction)}方 ${escapeHtml(p.gate)}</span>`).join("");
+
+  return `
+    <div class="paper-card result-hero">
+      <div class="rh-main">
+        <h2>奇门遁甲九宫局</h2>
+        <p>${escapeHtml(r.datetime || "")}起局，${escapeHtml(r.question || "未填写占问事项")}。${escapeHtml(r.summary || "")}</p>
+      </div>
+      <div class="result-stamp">${escapeHtml(fortune.label || "局评")}<small>局评</small></div>
+    </div>
+
+    <div class="paper-card qm-board-card">
+      <div class="qm-board-scroll">
+        <div class="qm-board">${cells}${center}</div>
+      </div>
+    </div>
+
+    <div class="info-grid">
+      <div class="paper-card info-card">
+        <h3>起局要素</h3>
+        <div class="kv"><span>起局时间</span><span>${escapeHtml(r.datetime || "")}</span></div>
+        <div class="kv"><span>四柱</span><span>${escapeHtml(["year", "month", "day", "hour"].map((k) => r.pillars?.[k]?.gz || "").join(" "))}</span></div>
+        <div class="kv"><span>节气月建</span><span>${escapeHtml(solar.term || "")} ${escapeHtml(solar.term_time || "")}，${escapeHtml(solar.month_gz || "")}月</span></div>
+        <div class="kv"><span>定局</span><span>${escapeHtml(ju.method_label || "")} ${escapeHtml(ju.label || "")}，${escapeHtml(ju.yuan || "")}，${escapeHtml(ju.status || "")}</span></div>
+        <div class="kv"><span>符头</span><span>${escapeHtml(ju.futou_gz || "")}，${escapeHtml(ju.futou || "")}</span></div>
+        <div class="kv"><span>值符值使</span><span>值符${escapeHtml(zhifu.star || "")}落${escapeHtml(zhifu.landed_name || "")}，值使${escapeHtml(zhishi.gate || "")}落${escapeHtml(zhishi.landed_name || "")}</span></div>
+        <div class="kv"><span>旬首空亡</span><span>${escapeHtml(xun.head || "")}遁${escapeHtml(xun.yi || "")}，空亡${escapeHtml((xun.kong || []).join(""))}</span></div>
+        <div class="kv"><span>驿马旺门</span><span>驿马在${escapeHtml(r.horse?.name || "")}，${escapeHtml(solar.wang_gate || "")}当令</span></div>
+      </div>
+      <div class="paper-card info-card">
+        <h3>用神与吉方</h3>
+        <div class="kv"><span>取用</span><span>${escapeHtml(ys.topic || "")}，${escapeHtml(ys.desc || "")}</span></div>
+        ${ysItems || '<div class="kv"><span>用神</span><span>未见明显取用宫位</span></div>'}
+        ${luckyChips ? `<div class="qm-lucky"><small>三吉门可用之方</small><div class="tag-row">${luckyChips}</div></div>` : ""}
+      </div>
+    </div>
+
+    ${patternHtml}
+    ${renderSections(r.sections)}
+  `;
+}
+
 export function renderResult(result, options = {}) {
   if (!result) return "";
   const tech = result.technique;
@@ -654,6 +785,7 @@ export function renderResult(result, options = {}) {
   else if (tech === "hepan") visual = renderHepanVisual(result);
   else if (tech === "daliuren") visual = renderDaliurenVisual(result);
   else if (tech === "ziwei") visual = renderZiweiVisual(result);
+  else if (tech === "qimen") visual = renderQimenVisual(result);
   return `${visual}${renderAiPanel(options.readingId, options.aiText || "", !!options.configured)}`;
 }
 

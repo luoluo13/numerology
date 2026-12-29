@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from ..textutil import sanitize_text
-from . import bazi, daliuren, hepan, liuyao, meihua, xingming, ziwei
+from . import bazi, daliuren, hepan, liuyao, meihua, qimen, xingming, ziwei
 
 TECHNIQUE_LABELS = {
     "bazi": "八字命盘",
@@ -15,6 +15,7 @@ TECHNIQUE_LABELS = {
     "hepan": "双人合盘",
     "daliuren": "大六壬问卦",
     "ziwei": "紫微斗数",
+    "qimen": "奇门遁甲",
 }
 
 
@@ -33,6 +34,8 @@ def calculate(technique: str, payload: dict[str, Any]) -> dict[str, Any]:
         return daliuren.calculate(payload)
     if technique == "ziwei":
         return ziwei.calculate(payload)
+    if technique == "qimen":
+        return qimen.calculate(payload)
     raise ValueError(f"暂不支持该推演方式：{technique}")
 
 
@@ -54,6 +57,8 @@ def reading_title(technique: str, payload: dict[str, Any], result: dict[str, Any
         return f"六爻问占 {result.get('ben', {}).get('name', '')} {question}".strip()
     if technique == "daliuren":
         return f"六壬课 {result.get('keti', {}).get('name', '')} {question}".strip()
+    if technique == "qimen":
+        return f"奇门遁甲 {result.get('ju', {}).get('label', '')} {question}".strip()
     return f"{TECHNIQUE_LABELS.get(technique, technique)}推演"
 
 
@@ -233,6 +238,41 @@ def result_context(result: dict[str, Any]) -> str:
             f"当前虚岁 {result.get('current_age')} 当前大限 {dx_txt}",
             f"当前流年 {ln.get('year')} {ln.get('gz')} 流年命宫在{ln.get('ming_palace', '')}{ln.get('ming_branch', '')}位",
         ])
+    if tech == "qimen":
+        ju = result.get("ju", {})
+        solar = result.get("solar", {})
+        xun = result.get("xun", {})
+        zhifu = result.get("zhifu", {})
+        zhishi = result.get("zhishi", {})
+        palaces_txt = "；".join(
+            f"{p['name']} 神{p['god']} 星{p['star']}{p.get('star_state', '')} 门{p['gate']} "
+            f"天盘{'、'.join(p.get('tian_gan') or []) or '无'} 地盘{p['di_gan']} 评{p['score']}"
+            + (f" 见{'、'.join(p['flags'])}" if p.get("flags") else "")
+            for p in result.get("palaces", []) if not p.get("is_center")
+        )
+        patterns_txt = "；".join(
+            f"{pat['name']}{pat['kind']}临{pat['palace']}" for pat in result.get("patterns", [])
+        ) or "未见显著格局"
+        ys = result.get("yongshen", {})
+        ys_txt = "；".join(
+            x.get("summary") or f"{x.get('name')} {x.get('gate', '')} {x.get('star', '')} 评分{x.get('score')}"
+            for x in ys.get("palaces", [])[:3]
+        )
+        lucky_txt = "；".join(f"{p['name']}{p['direction']}方 {p['gate']}" for p in result.get("lucky", [])[:3])
+        return "\n".join([
+            f"所问 {result.get('question') or '未填写'} 起局 {result.get('datetime')} {result.get('method')}",
+            f"四柱 年{result['pillars']['year']['gz']} 月{result['pillars']['month']['gz']} 日{result['pillars']['day']['gz']} 时{result['pillars']['hour']['gz']}",
+            f"节气 {solar.get('term')} {solar.get('term_time')} 属{solar.get('section')}节 旺门{solar.get('wang_gate')} 月建{solar.get('month_gz')}",
+            f"定局 {ju.get('label')} {ju.get('yuan')} 符头{ju.get('futou_gz')} {ju.get('status')}",
+            f"旬首 {xun.get('head')} 遁{xun.get('yi')} 空亡{''.join(xun.get('kong') or [])} 日空{''.join(xun.get('day_kong') or [])} 驿马{result.get('horse', {}).get('branch')}在{result.get('horse', {}).get('name')}",
+            f"值符 {zhifu.get('star')} 本宫{zhifu.get('home_name')} 落{zhifu.get('landed_name')} 值使 {zhishi.get('gate')} 本宫{zhishi.get('home_name')} 落{zhishi.get('landed_name')}",
+            f"九宫 {palaces_txt}",
+            f"格局 {patterns_txt}",
+            f"用神 {ys.get('topic')} {ys.get('desc')} 用神宫 {ys_txt}",
+            f"吉方 {lucky_txt}",
+            f"局评 {result.get('fortune', {}).get('label')} 得分 {result.get('fortune', {}).get('score')}",
+            f"要点 {'；'.join(result.get('highlights') or [])} 留意 {'；'.join(result.get('cautions') or [])}",
+        ])
     return ""
 
 
@@ -299,7 +339,10 @@ def resource_reply(question: str, resources: dict[str, Any], profile: dict[str, 
     q = (question or "").strip()
     profile_intent = any(k in q for k in ("档案", "命例", "命主资料", "我的资料", "我是谁", "有哪些人"))
     reading_intent = any(k in q for k in ("记录", "上次", "之前", "算过", "推演结果", "卦例", "那次", "最近算", "我的卦"))
-    library_intent = any(k in q for k in ("典籍", "古籍", "原文", "书中", "查书", "穷通宝鉴", "滴天髓", "三命通会", "千里命稿", "皇极经世"))
+    library_intent = any(k in q for k in (
+        "典籍", "古籍", "原文", "书中", "查书", "穷通宝鉴", "滴天髓", "三命通会", "千里命稿",
+        "皇极经世", "六壬大全", "奇门遁甲统宗", "遁甲演义", "烟波钓叟歌",
+    ))
     if not (profile_intent or reading_intent or library_intent):
         return None
 
@@ -515,6 +558,25 @@ def offline_reply(question: str, profile: dict[str, Any] | None, technique: str)
             y, mo, dd, hh, mi = (int(x) for x in m.groups())
             payload["datetime"] = datetime(y, mo, dd, hh, mi).strftime("%Y-%m-%d %H:%M")
         res = daliuren.calculate(payload)
+        return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
+    if technique == "qimen":
+        ask = q
+        payload = {"question": q, "method": "chaibu" if "拆补" in q else "zhirun"}
+        m = re.search(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?\s*(?:(\d{1,2})[:时点](\d{1,2})?)?", q)
+        if m:
+            y, mo, dd = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            hh = int(m.group(4)) if m.group(4) else 12
+            mi = int(m.group(5)) if m.group(5) else 0
+            try:
+                payload["datetime"] = datetime(y, mo, dd, hh, mi).strftime("%Y-%m-%d %H:%M")
+                ask = (q[: m.start()] + q[m.end():]).strip(" ，,。、") or q
+                payload["question"] = ask
+            except ValueError:
+                pass
+        try:
+            res = qimen.calculate(payload)
+        except ValueError as exc:
+            return sanitize_text(f"起局信息有误：{exc}")
         return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
     if technique == "xingming":
         name = ""

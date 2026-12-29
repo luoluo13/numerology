@@ -7,17 +7,20 @@ APP_DIR = BASE_DIR / "app"
 WEB_DIR = BASE_DIR / "web"
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "numerology.db"
+BOOKS_DIR = BASE_DIR / "docs" / "books"
 
 HOST = "127.0.0.1"
 PORT = 1234
 
 BOOK_FILES = {
-    "三命通会": BASE_DIR / "三命通会.txt",
-    "滴天髓": BASE_DIR / "滴天髓.txt",
-    "穷通宝鉴": BASE_DIR / "穷通宝鉴.txt",
-    "千里命稿": BASE_DIR / "千里命稿（韦千里）.txt",
-    "皇极经世书": BASE_DIR / "皇极经世书（邵雍）.txt",
-    "六壬大全": BASE_DIR / "六壬大全.txt",
+    "三命通会": BOOKS_DIR / "bazi" / "三命通会.txt",
+    "滴天髓": BOOKS_DIR / "bazi" / "滴天髓.txt",
+    "穷通宝鉴": BOOKS_DIR / "bazi" / "穷通宝鉴.txt",
+    "千里命稿": BOOKS_DIR / "bazi" / "千里命稿（韦千里）.txt",
+    "皇极经世书": BOOKS_DIR / "yixue" / "皇极经世书（邵雍）.txt",
+    "六壬大全": BOOKS_DIR / "liuren" / "六壬大全.txt",
+    "奇门遁甲统宗": BOOKS_DIR / "qimen" / "奇门遁甲统宗.txt",
+    "遁甲演义": BOOKS_DIR / "qimen" / "遁甲演义.txt",
 }
 
 DEFAULT_SETTINGS = {
@@ -82,6 +85,14 @@ TECHNIQUES = [
         "mode": "profile",
         "tier": "advanced",
     },
+    {
+        "id": "qimen",
+        "name": "奇门遁甲",
+        "short": "九宫排局",
+        "desc": "以时家转盘奇门起局，依节气三元定阴阳遁局，布地盘三奇六仪、天盘九星、八门八神，参九宫格局与用神断事。",
+        "mode": "question",
+        "tier": "advanced",
+    },
 ]
 
 BOOK_META = {
@@ -120,5 +131,17 @@ BOOK_META = {
         "era": "明清",
         "intro": "大六壬集大成之作，分入手法、神将释、课经集与毕法赋，九宗门取课、六十四课体与天将所主皆备。",
         "tag": "三式绝学",
+    },
+    "奇门遁甲统宗": {
+        "author": "题三国蜀 诸葛亮",
+        "era": "明清传本",
+        "intro": "奇门遁甲总汇之书，起例、超神接气置闰、阴阳二遁、九星八门八神与奇门四十格俱备，为时家奇门排盘要典。",
+        "tag": "奇门总汇",
+    },
+    "遁甲演义": {
+        "author": "明 程道生",
+        "era": "明代",
+        "intro": "四卷本奇门典籍，详论超神接气置闰与九星八门旺相，载阴阳遁起例、吉凶格局及三奇克应。",
+        "tag": "奇门正脉",
     },
 }

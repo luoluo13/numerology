@@ -15,7 +15,7 @@ from . import database as db
 from .ai import client as ai_client
 from .ai import prompts
 from .config import BOOK_META, TECHNIQUES, WEB_DIR
-from .core import bazi, calendar as cal, engine, ziwei
+from .core import bazi, calendar as cal, engine, qimen, ziwei
 from .knowledge import library
 from .textutil import StreamSanitizer, sanitize_payload, sanitize_text
 
@@ -84,6 +84,10 @@ CHAT_DOMAIN_TERMS = [
     "六壬", "月将", "天地盘", "四课", "三传", "发用", "课体", "天将", "贵人", "空亡", "遁干", "涉害", "昴星",
     "紫微", "紫微斗数", "命宫", "身宫", "五行局", "四化", "化禄", "化权", "化科", "化忌", "三方四正",
     "十二宫", "大限", "小限", "流年", "庙旺", "落陷", "星系", "格局", "命主", "身主", "夫妻宫", "官禄宫", "财帛宫",
+    "奇门", "奇门遁甲", "烟波钓叟歌", "奇门遁甲统宗", "遁甲演义", "值符", "值使", "九星", "八门", "八神",
+    "天盘", "地盘", "旬首", "定局", "阳遁", "阴遁", "超神", "接气", "置闰", "拆补", "三奇", "六仪",
+    "天蓬", "天芮", "天冲", "天辅", "天禽", "天心", "天柱", "天任", "天英",
+    "休门", "生门", "伤门", "杜门", "景门", "死门", "惊门", "开门", "青龙返首", "飞鸟跌穴", "三奇得使", "玉女守门",
 ]
 
 
@@ -149,7 +153,9 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
         add_reading(db.get_reading(int(m.group(1))))
 
     tech_hint = None
-    if any(k in content for k in ("紫微", "命宫", "身宫", "四化", "三方四正", "大限", "流年命宫")):
+    if any(k in content for k in ("奇门", "遁甲", "值符", "值使", "九星", "八门", "八神", "阳遁", "阴遁", "超神", "接气", "置闰", "拆补")):
+        tech_hint = "qimen"
+    elif any(k in content for k in ("紫微", "命宫", "身宫", "四化", "三方四正", "大限", "流年命宫")):
         tech_hint = "ziwei"
     elif any(k in content for k in ("六壬", "四课", "三传", "月将", "课体")):
         tech_hint = "daliuren"
@@ -203,6 +209,7 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
 
     explicit_library = any(k in content for k in (
         "典籍", "古籍", "原文", "书中", "查书", "穷通宝鉴", "滴天髓", "三命通会", "千里命稿", "皇极经世", "六壬大全",
+        "奇门遁甲统宗", "遁甲演义", "烟波钓叟歌",
     ))
     if focus_bazi:
         tiaohou_title = (focus_bazi.get("tiaohou") or {}).get("title") or ""
@@ -623,6 +630,25 @@ async def chat_send(session_id: int, request: Request):
                 context_text = ""
         if not context_text:
             context_text = "用户当前以紫微斗数问命。如用户给出出生年月日时与性别，可按紫微斗数安星法为其排盘并解读。"
+    elif technique == "qimen":
+        try:
+            m = re.search(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?\s*(?:(\d{1,2})[:时点](\d{1,2})?)?", content)
+            if m:
+                y, mo, dd = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                hh = int(m.group(4)) if m.group(4) else 12
+                mi = int(m.group(5)) if m.group(5) else 0
+                qm_dt = datetime(y, mo, dd, hh, mi)
+            else:
+                qm_dt = datetime.now()
+            qm_method = "chaibu" if "拆补" in content else "zhirun"
+            res = qimen.calculate({
+                "datetime": qm_dt.strftime("%Y-%m-%d %H:%M"),
+                "method": qm_method,
+                "question": content,
+            })
+            context_text = engine.result_context(res)
+        except Exception:
+            context_text = "用户正在以奇门遁甲问事。如用户给出起局时间与所问事项，可按超神接气置闰或拆补定局，布九宫星门神后依用神论断。"
     elif technique in ("meihua", "liuyao", "daliuren"):
         context_text = "用户正在以" + engine.TECHNIQUE_LABELS.get(technique, technique) + "方式问事。如用户给出数字或具体问题，可结合卦理进行推演并说明方法。"
     resource_text = engine.build_resource_context(resources)
