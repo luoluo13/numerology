@@ -230,7 +230,7 @@ function taijiSvg() {
 function renderHome(view) {
   const techniques = state.meta?.techniques || [];
   const stats = state.meta?.stats || {};
-  const bookCount = (state.meta?.books || []).length || 5;
+  const bookCount = (state.meta?.books || []).length || 8;
   view.innerHTML = `
     <section class="hero">
       <div class="hero-vertical">观天之道 执天之行</div>
@@ -362,7 +362,6 @@ async function loadHomeRecent() {
 
 function renderWorkspace(view) {
   const tech = state.technique;
-  const meta = TECH_META[tech];
   view.innerHTML = `
     <div class="tech-tabs">
       ${Object.entries(TECH_META).filter(([id, m]) => !m.advanced).map(([id, m]) => `
@@ -385,7 +384,6 @@ function renderWorkspace(view) {
 
 function renderAdvanced(view) {
   const tech = state.technique;
-  const meta = TECH_META[tech];
   view.innerHTML = `
     <div class="tech-tabs">
       ${Object.entries(TECH_META).filter(([id, m]) => m.advanced).map(([id, m]) => `
@@ -530,7 +528,6 @@ function renderBaziForm(box) {
       name: $("#bazi-name", box).value.trim() || "命主",
       gender: $("button.active", genderBox)?.dataset.val || "男",
       birth_datetime: `${dateVal} ${timeVal}`,
-      calendar: "公历",
       city: $("#bazi-city", box).value.trim(),
     };
     state.lastInputs.bazi = payload;
@@ -853,7 +850,6 @@ function renderZiweiForm(box) {
       name: $("#zw-name", box).value.trim() || "命主",
       gender: $("button.active", genderBox)?.dataset.val || "男",
       birth_datetime: `${dateVal} ${timeVal}`,
-      calendar: "公历",
     };
     state.lastInputs.ziwei = payload;
     await submitReading("ziwei", payload, selectedProfile);
@@ -1406,7 +1402,6 @@ function openProfileModal(profile) {
       name,
       gender: $("button.active", gbox)?.dataset.val || "男",
       birth_datetime: `${date} ${time}`,
-      calendar: "公历",
       city: $("#pf-city", modal).value.trim(),
       notes: $("#pf-notes", modal).value.trim(),
     };
@@ -1550,7 +1545,7 @@ function renderLibrary(view) {
     <div class="page-head">
       <div>
         <h2>典籍阁</h2>
-        <p>${books.length || "六"}部命理典籍原文在库，可随时检索参详</p>
+        <p>${books.length || "八"}部命理典籍原文在库，可随时检索参详</p>
       </div>
     </div>
     <div class="book-grid">
@@ -1705,7 +1700,6 @@ function renderSettings(view) {
           <div class="kv"><span>运行模式</span><span>${s.configured ? "AI 增强模式" : "本地推演模式"}</span></div>
           <div class="kv"><span>模型名称</span><span>${escapeHtml(s.model || "未设置")}</span></div>
           <div class="kv"><span>服务地址</span><span>${s.api_base ? "已设置" : "未设置"}</span></div>
-          <div class="kv"><span>流式输出</span><span>已启用</span></div>
         </section>
       </div>
     </div>
@@ -1720,7 +1714,6 @@ function renderSettings(view) {
       assistant_name: $("#set-name", view).value.trim() || "玄枢",
       temperature: Number(temp.value),
       max_tokens: Number($("#set-tokens", view).value) || 1600,
-      stream: true,
     };
     const key = $("#set-key", view).value.trim();
     if (key) payload.api_key = key;

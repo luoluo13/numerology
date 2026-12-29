@@ -255,11 +255,17 @@ def build_chart(dt: datetime, question: str = "", method: str = "zhirun") -> dic
     for j, home_palace in enumerate(C.RING):
         new_palace = C.RING[(j + star_offset) % 8]
         home_star = C.PALACES[home_palace]["star"]
-        stars = [home_star]
-        tian_gans = [di_gan[home_palace]]
         if home_palace == 2:
-            stars.append("天禽")
-            tian_gans.append(di_gan[5])
+            if xun_palace == 5:
+                # 旬首落中五，值符为天禽，寄坤二宫同转，天禽居主星位
+                stars = ["天禽", "天芮"]
+                tian_gans = [di_gan[5], di_gan[2]]
+            else:
+                stars = ["天芮", "天禽"]
+                tian_gans = [di_gan[2], di_gan[5]]
+        else:
+            stars = [home_star]
+            tian_gans = [di_gan[home_palace]]
         star_at[new_palace] = {"stars": stars, "tian_gan": tian_gans}
 
     # 八门转盘：值使随时支飞宫，阳顺阴逆，落中五寄坤二，余门顺时针布

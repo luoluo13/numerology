@@ -158,13 +158,17 @@ def _extract_tiaohou_stems(paragraphs: list[str], day_stem: str | None = None) -
         sentence = sentence.strip()
         if not sentence:
             continue
-        if any(w in sentence for w in ("化木", "化气", "化合", "从化", "化格", "制之", "制伏", "制化", "克之")):
+        if any(w in sentence for w in ("化木", "化气", "化合", "从化", "化格")):
             continue
         if re.search(r"化[甲乙丙丁戊己庚辛壬癸]", sentence):
             continue
         if re.search(r"有[甲乙丙丁戊己庚辛壬癸]{1,4}(?:出|透)", sentence) and not any(w in sentence for w in use_words):
             continue
-        clauses.extend(c.strip() for c in re.split(r"[，；：、]", sentence) if c.strip())
+        for c in re.split(r"[，；：、]", sentence):
+            c = c.strip()
+            if not c or any(w in c for w in ("制之", "制伏", "制化", "克之")):
+                continue
+            clauses.append(c)
     neg_words = (
         "不用", "不宜", "不可专用", "不可用", "切忌", "忌见", "忌", "勿用",
         "不见", "恐", "防", "为病", "为忌", "力微", "力薄", "困", "晦", "埋", "浊", "伤",
@@ -606,7 +610,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         "title": "综合建议",
         "content": (
             f"日常行事可多亲近{primary_names}之性，环境与配色可参考相应意象，"
-            f"遇事少用{avoid_names or '偏颇'}之偏。命理推演属于传统文化范畴，所得结论仅供自我观照与参考，重要抉择仍应结合现实条件审慎判断。"
+            f"遇事少用{avoid_names or '偏颇'}之偏，审时度势，动静合宜。"
         ),
     })
 
@@ -617,7 +621,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         "birth": {
             "datetime": dt.strftime("%Y-%m-%d %H:%M"),
             "text": dt.strftime("%Y年%m月%d日 %H时%M分"),
-            "calendar": payload.get("calendar", "公历"),
+            "calendar": "公历",
             "city": payload.get("city", ""),
             "prev_jie": fp["prev_jie"],
             "next_jie": fp["next_jie"],

@@ -206,12 +206,6 @@ export function debounce(fn, wait = 300) {
   };
 }
 
-export function el(html) {
-  const t = document.createElement("template");
-  t.innerHTML = html.trim();
-  return t.content.firstElementChild;
-}
-
 export const TECH_META = {
   bazi: { name: "八字命盘", short: "四柱推命", icon: "bagua" },
   meihua: { name: "梅花易数", short: "观象起卦", icon: "hex" },

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from typing import Any
 
-SHA_ALL = ("擎羊", "陀罗", "火星", "铃星", "地空", "地劫")
 SHA_HARD = ("擎羊", "陀罗", "火星", "铃星")
 SHA_KONG = ("地空", "地劫")
 BRANCH_NAMES = "子丑寅卯辰巳午未申酉戌亥"
@@ -325,10 +324,10 @@ def detect(chart: dict[str, Any]) -> list[dict[str, Any]]:
               "巨门坐命子午，外表平实而内蕴才学，早年多磨、中年显达，宜专业研究、口才与传媒，需禄权或文昌相助。",
               ["命宫"], [f"巨门入命于{BRANCH_NAMES[c.ming]}宫"], "《紫微斗数骨髓赋》石中隐玉", bonus, breaking)
 
-    # 明珠出海
+    # 明珠出海：命宫在未为空宫，太阳在卯、太阴在亥拱照，对宫丑宫天同巨门
     if c.ming == 7 and not ming_pal["major"]:
         dui = c.pal(1)
-        if c.has(1, "太阳") and c.has(1, "太阴"):
+        if c.has(3, "太阳") and c.has(11, "太阴"):
             bonus, breaking = [], []
             if "文昌" in sanfang or "文曲" in sanfang:
                 bonus.append("再会昌曲")
@@ -337,8 +336,9 @@ def detect(chart: dict[str, Any]) -> list[dict[str, Any]]:
             if c.sanfang_sha_count(SHA_HARD) >= 2:
                 breaking.append("煞星会照，珠光黯淡")
             c.add(P, "明珠出海", "good" if breaking else "excellent",
-                  "命宫在未为空宫，对宫丑宫太阳太阴同度拱照，号明珠出海，主后天奋发、宜远行或专业领域出头。",
-                  ["命宫", dui["name"]], ["命宫在未为空宫", "对宫丑宫为太阳太阴同度"],
+                  "命宫在未为空宫，太阳居卯、太阴居亥拱照，对宫丑宫天同巨门，号明珠出海，主后天奋发、宜远行或专业领域出头。",
+                  ["命宫", c.pal(3)["name"], c.pal(11)["name"], dui["name"]],
+                  ["命宫在未为空宫", "太阳居卯、太阴居亥拱照三合"],
                   "《紫微斗数全集》明珠出海", bonus, breaking)
 
     # 紫微入命
@@ -431,13 +431,6 @@ def detect(chart: dict[str, Any]) -> list[dict[str, Any]]:
             break
 
     # 四煞夹命、空劫夹命
-    def try_sha_jia(a: str, b: str, name: str, desc: str, source: str) -> None:
-        ok = (c.has(prev["branch_idx"], a) and c.has(nxt["branch_idx"], b)) or (
-            c.has(prev["branch_idx"], b) and c.has(nxt["branch_idx"], a))
-        if ok:
-            c.add(P, name, "caution", desc, ["命宫", prev["name"], nxt["name"]],
-                  [f"{a}{b}分居命宫前后两宫"], source)
-
     ok_hl = (c.has(prev["branch_idx"], "火星") and c.has(nxt["branch_idx"], "铃星")) or (
         c.has(prev["branch_idx"], "铃星") and c.has(nxt["branch_idx"], "火星"))
     if ok_hl:
@@ -520,13 +513,13 @@ def detect(chart: dict[str, Any]) -> list[dict[str, Any]]:
                   f"{quan_star}化权入官禄宫，主事业有掌控力，能担当独当一面之职，宜管理或技术权威路线。",
                   [guan_pal["name"]], [f"{quan_star}化权入官禄宫"], "《紫微斗数全书》四化论")
     shen_pal = c.pal(c.shen)
-    if any(s["sihua"] == "科" for s in ming_pal["major"]):
-        ke_star = next(s["name"] for s in ming_pal["major"] if s["sihua"] == "科")
+    if any(s["sihua"] == "科" for s in ming_pal["stars"]):
+        ke_star = next(s["name"] for s in ming_pal["stars"] if s["sihua"] == "科")
         c.add(P, "化科入命", "good",
               f"{ke_star}化科入命宫，主名声文书与学术之运，宜文教、研究、咨询与文创，以名取利。",
               ["命宫"], [f"{ke_star}化科入命宫"], "《紫微斗数全书》四化论")
-    elif c.shen != c.ming and any(s["sihua"] == "科" for s in shen_pal["major"]):
-        ke_star = next(s["name"] for s in shen_pal["major"] if s["sihua"] == "科")
+    elif c.shen != c.ming and any(s["sihua"] == "科" for s in shen_pal["stars"]):
+        ke_star = next(s["name"] for s in shen_pal["stars"] if s["sihua"] == "科")
         c.add(P, "化科入身", "good",
               f"{ke_star}化科入身宫，主中年后名声文书之运显，宜以专业与信誉立身。",
               [shen_pal["name"]], [f"{ke_star}化科入身宫"], "《紫微斗数全书》四化论")

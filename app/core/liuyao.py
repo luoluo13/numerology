@@ -292,7 +292,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
 
     score = state_score
     notes: list[str] = []
-    if any(ln["is_shi"] for ln in yong_lines):
+    if target != "世爻" and any(ln["is_shi"] for ln in yong_lines):
         score += 2
         notes.append("用神持世，事与己身关系紧密，主动权多在自己。")
     if any(ln["is_ying"] for ln in yong_lines):
@@ -316,10 +316,10 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
             cel = changed.get("element", "")
             if ELEMENT_GEN[cel] == yong_el:
                 score += 1
-                notes.append(f"第{ln['position']}爻化出{changed.get('liuqin')}{changed.get('branch')}回头生用，转机可期。")
+                notes.append(f"第{ln['position']}爻化出{changed.get('liuqin')}{changed.get('branch')}生用神，转机可期。")
             if ELEMENT_CTRL[cel] == yong_el:
                 score -= 1
-                notes.append(f"第{ln['position']}爻化出{changed.get('liuqin')}{changed.get('branch')}回头克用，需防反复。")
+                notes.append(f"第{ln['position']}爻化出{changed.get('liuqin')}{changed.get('branch')}克用神，需防反复。")
     if ELEMENT_GEN[ying_line["element"]] == shi_line["element"]:
         score += 1
         notes.append("应爻生世，外部环境对我有助。")

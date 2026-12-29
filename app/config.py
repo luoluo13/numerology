@@ -3,14 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-APP_DIR = BASE_DIR / "app"
 WEB_DIR = BASE_DIR / "web"
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "numerology.db"
 BOOKS_DIR = BASE_DIR / "docs" / "books"
-
-HOST = "127.0.0.1"
-PORT = 1234
 
 BOOK_FILES = {
     "三命通会": BOOKS_DIR / "bazi" / "三命通会.txt",
@@ -29,7 +25,6 @@ DEFAULT_SETTINGS = {
     "model": "",
     "temperature": 0.7,
     "max_tokens": 1600,
-    "stream": True,
     "assistant_name": "玄枢",
 }
 

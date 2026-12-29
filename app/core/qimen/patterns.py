@@ -45,7 +45,6 @@ GLOBAL_SOURCES = {
     "geju": "《奇门遁甲统宗》奇门四十格",
     "ge": "《烟波钓叟歌》",
     "yan": "《遁甲演义》卷二",
-    "shigang": "《奇门遁甲秘笈大全》十干克应",
 }
 
 
@@ -309,7 +308,6 @@ def analyze(chart: dict[str, Any]) -> dict[str, Any]:
 
         p["keying"] = keying_list
         p["flags"] = flags
-        p["pattern_names"] = palace_patterns.get(gong, [])
 
     # 时干入墓
     if hour_stem in C.SHI_GAN_MU_PALACE and target_raw == C.SHI_GAN_MU_PALACE[hour_stem]:
@@ -362,6 +360,9 @@ def analyze(chart: dict[str, Any]) -> dict[str, Any]:
         text = "九星或八门临对冲之宫，主反复变动，谋为易生翻转，宜预留退路。"
         _add_pattern(patterns, palace_patterns, "反吟", "凶", "caution", None, GLOBAL_SOURCES["ge"], text)
 
+    for p in chart["palaces"]:
+        p["pattern_names"] = list(palace_patterns.get(p["gong"], []))
+
     # 宫位评分
     for p in chart["palaces"]:
         if p["is_center"]:
@@ -376,13 +377,6 @@ def analyze(chart: dict[str, Any]) -> dict[str, Any]:
         score += 1 if C.GOD_LUCK.get(p["god"]) == "吉" else (-1 if C.GOD_LUCK.get(p["god"]) == "凶" else 0)
         if any(tg in ("乙", "丙", "丁") for tg in p["tian_gan"]):
             score += 1
-        flags = p["flags"]
-        if "门迫" in flags:
-            score -= 2
-        if "门制" in flags:
-            score -= 1
-        if "三奇入墓" in flags or "六仪击刑" in flags or "时干入墓" in flags:
-            score -= 2
         if p["kong"]:
             score -= 1
         for pat in patterns:

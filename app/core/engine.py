@@ -473,7 +473,7 @@ def _bazi_offline_answer(profile: dict[str, Any] | None, question: str) -> str:
         body = (
             f"命局中官杀力量合计约{guan}分。{sections.get('命局总览', '')}\n\n"
             f"取用五行为{'、'.join(res['favorable'].get('primary') or res['favorable']['elements'])}，职业环境与行事方式可多参考这一方向。"
-            "事业成败重在积累与选择，命盘只提供性格与节奏上的参照。"
+            "事业成败重在积累与选择，宜依命局节奏顺势布局。"
         )
         title = "事业观察"
     elif any(k in q for k in ("感情", "婚姻", "恋爱", "伴侣", "对象", "桃花")):
@@ -482,7 +482,7 @@ def _bazi_offline_answer(profile: dict[str, Any] | None, question: str) -> str:
             f"日支为{day_branch}，为命局配偶宫所在，藏干为"
             f"{'、'.join(h['stem'] + h['ten_god'] for h in res['pillars'][2]['hidden'])}。"
             f"{sections.get('十神心性', '')}\n\n"
-            "感情之事重在沟通与彼此成全，命理所示仅为相处模式的倾向，不宜据此代替现实中的了解与选择。"
+            "感情之事重在沟通与彼此成全，可依命局所示相处模式择善而从。"
         )
         title = "感情观察"
     elif any(k in q for k in ("健康", "身体", "疾病", "睡眠")):
@@ -491,7 +491,7 @@ def _bazi_offline_answer(profile: dict[str, Any] | None, question: str) -> str:
             f"五行个数为{'、'.join(f'{k}{v}' for k, v in fe['counts'].items())}，"
             f"力量以{fe['strongest']}最盛，{fe['weakest']}相对偏弱。"
             f"{sections.get('五行与喜用', '')}\n\n"
-            "日常宜作息规律、饮食有节、适度运动。命理推演不能替代医学诊断，如有不适请及时就医。"
+            "日常宜作息规律、饮食有节、适度运动，顺应五行偏枯调养身心。"
         )
         title = "身心调养"
     elif any(k in q for k in ("大运", "流年", "运势", "今年", "明年", "未来")):
@@ -542,22 +542,50 @@ def offline_reply(question: str, profile: dict[str, Any] | None, technique: str)
             "若已配置大模型接口，也可以在合盘结果页点击请玄枢解读，获得更细腻的相处建议。"
         )
     if technique == "meihua":
-        nums = [int(x) for x in re.findall(r"\d+", q)][:3]
-        payload: dict[str, Any] = {"question": q, "method": "numbers" if len(nums) >= 2 else "time"}
-        if len(nums) >= 2:
-            payload["numbers"] = nums
+        ask = q
+        payload: dict[str, Any] = {"question": q, "method": "time"}
+        m = re.search(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?\s*(?:(\d{1,2})[:时点](\d{1,2})?)?", q)
+        matched = False
+        if m:
+            y, mo, dd = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            hh = int(m.group(4)) if m.group(4) else 12
+            mi = int(m.group(5)) if m.group(5) else 0
+            try:
+                payload["datetime"] = datetime(y, mo, dd, hh, mi).strftime("%Y-%m-%d %H:%M")
+                ask = (q[: m.start()] + q[m.end():]).strip(" ，,。、") or q
+                matched = True
+            except ValueError:
+                matched = False
+        if not matched:
+            nums = [int(x) for x in re.findall(r"\d+", q)][:3]
+            payload = {"question": q, "method": "numbers" if len(nums) >= 2 else "time"}
+            if len(nums) >= 2:
+                payload["numbers"] = nums
+        else:
+            payload["question"] = ask
         res = meihua.calculate(payload)
         return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
     if technique == "liuyao":
         res = liuyao.calculate({"question": q, "gender": (profile or {}).get("gender", "")})
         return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
     if technique == "daliuren":
-        payload = {"question": q}
-        m = re.search(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?\s*(\d{1,2})[:时](\d{1,2})?", q)
+        payload: dict[str, Any] = {"question": q}
+        ask = q
+        m = re.search(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?\s*(?:(\d{1,2})[:时点](\d{1,2})?)?", q)
         if m:
-            y, mo, dd, hh, mi = (int(x) for x in m.groups())
-            payload["datetime"] = datetime(y, mo, dd, hh, mi).strftime("%Y-%m-%d %H:%M")
-        res = daliuren.calculate(payload)
+            y, mo, dd = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            hh = int(m.group(4)) if m.group(4) else 12
+            mi = int(m.group(5)) if m.group(5) else 0
+            try:
+                payload["datetime"] = datetime(y, mo, dd, hh, mi).strftime("%Y-%m-%d %H:%M")
+                ask = (q[: m.start()] + q[m.end():]).strip(" ，,。、") or q
+                payload["question"] = ask
+            except ValueError:
+                pass
+        try:
+            res = daliuren.calculate(payload)
+        except ValueError as exc:
+            return sanitize_text(f"起课信息有误：{exc}")
         return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
     if technique == "qimen":
         ask = q
@@ -595,7 +623,3 @@ def offline_reply(question: str, profile: dict[str, Any] | None, technique: str)
             return sanitize_text(str(exc))
         return sanitize_text("以下为本地公式推演结果，当前未配置大模型接口。\n\n" + full_formula_text(res))
     return sanitize_text("当前未配置大模型接口，请前往设置填写兼容 OpenAI 的接口地址与密钥，或使用快速推演进行公式化排盘。")
-
-
-def now_text() -> str:
-    return datetime.now().strftime("%Y年%m月%d日 %H时%M分")

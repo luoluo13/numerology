@@ -58,6 +58,5 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         "palace": pal,
         "fortune": fort,
         "sections": sections,
-        "disclaimer": "合盘分析属于传统命理文化视角，用于观察相处模式与互补倾向，不能替代现实中的沟通、了解与共同经营。",
     }
     return result

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any, AsyncIterator
 
@@ -19,33 +20,21 @@ from .core import bazi, calendar as cal, engine, qimen, ziwei
 from .knowledge import library
 from .textutil import StreamSanitizer, sanitize_payload, sanitize_text
 
-app = FastAPI(title="玄枢命理", version="1.0.0")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    db.init_db()
+    yield
+
+
+app = FastAPI(title="玄枢命理", version="1.0.0", lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://127.0.0.1:1234", "http://localhost:1234"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.on_event("startup")
-def _startup() -> None:
-    db.init_db()
-    # 旧版本保存的命盘摘要可能与当前算法不一致，启动时按新算法刷新
-    for profile in db.list_profiles():
-        try:
-            res = bazi.calculate({
-                "name": profile["name"],
-                "gender": profile["gender"],
-                "birth_datetime": profile["birth_datetime"],
-                "calendar": profile.get("calendar", "公历"),
-                "city": profile.get("city", ""),
-            })
-            if res["summary"] != profile.get("bazi_summary"):
-                db.update_profile(profile["id"], {"bazi_summary": res["summary"]})
-        except Exception:
-            continue
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -118,7 +107,7 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
                 "name": focus_profile["name"],
                 "gender": focus_profile["gender"],
                 "birth_datetime": focus_profile["birth_datetime"],
-                "calendar": focus_profile.get("calendar", "公历"),
+                "calendar": "公历",
                 "city": focus_profile.get("city", ""),
             })
             focus_bazi_context = engine.result_context(focus_bazi)
@@ -266,14 +255,34 @@ def _public_settings(settings: dict[str, Any]) -> dict[str, Any]:
         "model": settings.get("model", ""),
         "temperature": settings.get("temperature", 0.7),
         "max_tokens": settings.get("max_tokens", 1600),
-        "stream": settings.get("stream", True),
         "assistant_name": settings.get("assistant_name", "玄枢"),
         "configured": ai_client.is_configured(settings),
     }
 
 
-def _profile_view(profile: dict[str, Any]) -> dict[str, Any]:
+def _fresh_profile(profile: dict[str, Any] | None) -> dict[str, Any] | None:
+    """按当前算法在内存中重算命盘摘要，不改写用户档案。"""
+    if not profile:
+        return profile
     view = dict(profile)
+    view["calendar"] = "公历"
+    try:
+        dt = datetime.strptime(str(profile.get("birth_datetime", "")).replace("T", " ")[:16], "%Y-%m-%d %H:%M")
+        res = bazi.calculate({
+            "name": profile.get("name", "命主"),
+            "gender": profile.get("gender", "男"),
+            "birth_datetime": dt.strftime("%Y-%m-%d %H:%M"),
+            "calendar": "公历",
+            "city": profile.get("city", ""),
+        })
+        view["bazi_summary"] = res["summary"]
+    except Exception:
+        pass
+    return view
+
+
+def _profile_view(profile: dict[str, Any]) -> dict[str, Any]:
+    view = _fresh_profile(profile) or {}
     try:
         dt = datetime.strptime(profile["birth_datetime"].replace("T", " ")[:16], "%Y-%m-%d %H:%M")
         fp = cal.get_four_pillars(dt)
@@ -352,7 +361,7 @@ async def profile_create(request: Request) -> dict[str, Any]:
             "name": name,
             "gender": _normalize_gender(body.get("gender"), "男"),
             "birth_datetime": birth,
-            "calendar": body.get("calendar") or "公历",
+            "calendar": "公历",
             "city": (body.get("city") or "").strip(),
         }
         res = bazi.calculate(payload)
@@ -377,7 +386,7 @@ async def profile_update(profile_id: int, request: Request) -> dict[str, Any]:
         "name": (body.get("name") or existing["name"]).strip(),
         "gender": body.get("gender") or existing["gender"],
         "birth_datetime": body.get("birth_datetime") or existing["birth_datetime"],
-        "calendar": body.get("calendar") or existing["calendar"],
+        "calendar": "公历",
         "city": body.get("city") if "city" in body else existing.get("city", ""),
         "notes": body.get("notes") if "notes" in body else existing.get("notes", ""),
     }
@@ -415,9 +424,10 @@ async def reading_calculate(request: Request) -> dict[str, Any]:
     profile = db.get_profile(profile_id) if profile_id else None
     if technique in ("bazi", "ziwei"):
         if profile:
-            for key in ("name", "gender", "birth_datetime", "calendar", "city"):
+            for key in ("name", "gender", "birth_datetime", "city"):
                 if not payload.get(key):
                     payload[key] = profile.get(key, "")
+        payload["calendar"] = "公历"
         if not payload.get("birth_datetime"):
             raise HTTPException(400, "请填写出生时间")
         if not payload.get("name"):
@@ -466,15 +476,7 @@ async def reading_calculate(request: Request) -> dict[str, Any]:
 
 @app.get("/api/readings")
 def readings_list(technique: str | None = None, q: str | None = None) -> dict[str, Any]:
-    items = db.list_readings(technique=technique)
-    if q:
-        ql = q.lower()
-        items = [it for it in items if ql in (it.get("title") or "").lower() or ql in (it.get("summary") or "").lower()]
-    for it in items:
-        it["has_ai"] = bool(it.get("ai_text"))
-        it.pop("result", None)
-        it.pop("ai_text", None)
-    return {"items": items}
+    return {"items": db.list_reading_meta(limit=100, technique=technique, q=q)}
 
 
 @app.get("/api/readings/{reading_id}")
@@ -501,7 +503,7 @@ async def reading_ai(reading_id: int):
     settings = db.get_settings()
     if not ai_client.is_configured(settings):
         raise HTTPException(400, "尚未配置大模型接口，请先在设置中填写接口地址、密钥与模型")
-    profile = db.get_profile(item["profile_id"]) if item.get("profile_id") else None
+    profile = _fresh_profile(db.get_profile(item["profile_id"])) if item.get("profile_id") else None
     system_prompt = prompts.build_system_prompt(
         item["technique"], profile, engine.result_context(item["result"]), settings.get("assistant_name", "玄枢")
     )
@@ -591,7 +593,7 @@ async def chat_send(session_id: int, request: Request):
     if not content:
         raise HTTPException(400, "请输入内容")
     settings = db.get_settings()
-    profile = db.get_profile(session["profile_id"]) if session.get("profile_id") else None
+    profile = _fresh_profile(db.get_profile(session["profile_id"])) if session.get("profile_id") else None
     technique = session.get("technique") or "bazi"
 
     user_msg = db.add_chat_message(session_id, "user", content)
@@ -611,7 +613,7 @@ async def chat_send(session_id: int, request: Request):
                 "name": profile["name"],
                 "gender": profile["gender"],
                 "birth_datetime": profile["birth_datetime"],
-                "calendar": profile.get("calendar", "公历"),
+                "calendar": "公历",
                 "city": profile.get("city", ""),
             })
             context_text = engine.result_context(res)
@@ -722,8 +724,6 @@ async def settings_update(request: Request) -> dict[str, Any]:
             updates["max_tokens"] = max(200, min(8192, int(body.get("max_tokens"))))
         except (TypeError, ValueError):
             raise HTTPException(400, "最大输出长度格式有误")
-    if "stream" in body:
-        updates["stream"] = bool(body.get("stream"))
     if "assistant_name" in body:
         updates["assistant_name"] = (body.get("assistant_name") or "玄枢").strip()[:12] or "玄枢"
     if body.get("clear_key"):

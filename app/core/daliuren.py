@@ -13,6 +13,10 @@ BRANCH_ELEMENTS = cal.BRANCH_ELEMENTS
 
 # 十干寄宫，出自入手法十干寄宫歌
 JI_GONG = {"甲": "寅", "乙": "辰", "丙": "巳", "戊": "巳", "丁": "未", "己": "未", "庚": "申", "辛": "戌", "壬": "亥", "癸": "丑"}
+# 地盘各宫所寄天干，用于涉害历数受克重数
+JI_GAN = {"寅": "甲", "辰": "乙", "巳": "丙戊", "未": "丁己", "申": "庚", "戌": "辛", "亥": "壬", "丑": "癸"}
+# 十干墓，出自六壬大全论墓神，鬼墓须从十干墓
+SHIGAN_MU = {"甲": "未", "乙": "戌", "丙": "戌", "丁": "丑", "戊": "戌", "己": "丑", "庚": "丑", "辛": "辰", "壬": "辰", "癸": "未"}
 
 # 月将随太阳过宫，中气交节后换将，出自十二神释
 MONTH_GENERAL = {"雨水": "亥", "春分": "戌", "谷雨": "酉", "小满": "申", "夏至": "未", "大暑": "午", "处暑": "巳", "秋分": "辰", "霜降": "卯", "小雪": "寅", "冬至": "丑", "大寒": "子"}
@@ -132,13 +136,16 @@ def _yuejiang(dt: datetime) -> dict[str, str]:
 
 
 def _shehai_depth(top: str, bottom: str) -> int:
-    """涉害以地盘历数归本家，路逢多克为深。"""
+    """涉害以所临地盘前行归本家，途经地盘支及其寄宫干克上神者逐重计数。"""
     target = _el(top)
     depth = 0
     pos = (_b(bottom) + 1) % 12
     while pos != _b(top):
         if ELEMENT_CTRL[BRANCH_ELEMENTS[pos]] == target:
             depth += 1
+        for gan in JI_GAN.get(BRANCHES[pos], ""):
+            if ELEMENT_CTRL[STEM_ELEMENTS[STEMS.index(gan)]] == target:
+                depth += 1
         pos = (pos + 1) % 12
     return depth
 
@@ -153,27 +160,26 @@ def _resolve_many(cands: list[dict[str, Any]], gang: bool) -> tuple[str, str, st
     if len(bi) == 1:
         chosen = bi[0]
         return chosen["top"], "知一", f"课中下贼上或上克下不止一课，取与日干阴阳相比者{chosen['top']}发用，为知一课。"
-    deepest = max(_shehai_depth(k["top"], k["bottom"]) for k in cands)
-    pool = [k for k in cands if _shehai_depth(k["top"], k["bottom"]) == deepest]
-    for rank in (MENG, ZHONG, JI_SHEN):
-        ranked = [k for k in pool if k["top"] in rank]
-        if ranked:
-            pool = ranked
-            break
-    sub = "见机" if pool[0]["top"] in MENG else "察微" if pool[0]["top"] in ZHONG else "缀瑕"
-    if len(pool) > 1:
-        sub = "缀瑕"
-        prefer = (0, 1) if gang else (2, 3)
-        pool = sorted(pool, key=lambda k: (k["idx"] not in prefer, k["idx"]))
-    chosen = pool[0]
-    rule = f"诸克俱比或俱不比，以涉害论，历数归本家受克最深者{chosen['top']}发用"
-    if sub == "见机":
-        rule += "，孟神为见机课。"
-    elif sub == "察微":
-        rule += "，仲神为察微课。"
-    else:
-        rule += "，复又相等，刚日取干上神柔日取支上神，为缀瑕课。"
-    return chosen["top"], f"涉害{sub}", rule
+    pool = bi if bi else cands
+    depths = [_shehai_depth(k["top"], k["bottom"]) for k in pool]
+    deepest = max(depths)
+    tie = [k for k, d in zip(pool, depths) if d == deepest]
+    if len(tie) > 1:
+        for rank in (MENG, ZHONG, JI_SHEN):
+            ranked = [k for k in tie if k["bottom"] in rank]
+            if ranked:
+                tie = ranked
+                break
+    if len(tie) > 1:
+        # 复等：阳日取干上神，阴日取支上神，俱不在则取先见者
+        prefer = 0 if gang else 2
+        pref = [k for k in tie if k["idx"] == prefer]
+        chosen = pref[0] if pref else min(tie, key=lambda k: k["idx"])
+        return chosen["top"], "涉害缀瑕", f"诸克俱比或俱不比，以涉害论，受克深浅复又相等，{'刚日取干上神' if gang else '柔日取支上神'}{chosen['top']}发用，为缀瑕课。"
+    chosen = tie[0]
+    if chosen["bottom"] in MENG:
+        return chosen["top"], "涉害见机", f"诸克俱比或俱不比，以涉害论，取所临四孟位者{chosen['top']}发用，为见机课。"
+    return chosen["top"], "涉害察微", f"诸克俱比或俱不比，以涉害论，取所临仲季位者{chosen['top']}发用，为察微课。"
 
 
 def _fuyin_mid_end(chu: str, day_branch: str, jg: str) -> tuple[str, str]:
@@ -270,7 +276,7 @@ def _pick_chuan(ke: list[dict[str, Any]], day_stem: str, day_branch: str, top: A
             chu = top(JI_GONG[he_gan])
             rule = f"三课不备，无克亦无遥克，刚日取干合{he_gan}寄宫{JI_GONG[he_gan]}上神{chu}发用，为别责课。"
         else:
-            chu = BRANCHES[(_b(day_branch) - 4) % 12]
+            chu = BRANCHES[(_b(day_branch) + 4) % 12]
             rule = f"三课不备，无克亦无遥克，柔日取支三合前一辰{chu}发用，为别责课。"
         return {"chuan": [chu, top1, top1], "keti": "别责", "rule": rule, "gang": gang}
 
@@ -284,7 +290,7 @@ def _pick_chuan(ke: list[dict[str, Any]], day_stem: str, day_branch: str, top: A
 
 
 def _extra_keti(chuan: list[str], ke: list[dict[str, Any]], jiang: dict[str, str], day_stem: str, day_branch: str, day_el: str,
-                states: dict[str, str], xun: dict[str, Any], hour_stem_el: str, dun: dict[str, str], gui_ground: str, chu_ground: str) -> list[dict[str, Any]]:
+                states: dict[str, str], xun: dict[str, Any], hour_el: str, dun: dict[str, str], gui_ground: str, chu_ground: str) -> list[dict[str, Any]]:
     """课经集诸格：三光、六仪、全局、间传、连珠、三交、无禄、绝嗣、九丑、斩关、龙战、游子、闭口、励德、天网、鬼墓。"""
     found: list[dict[str, Any]] = []
     chu, zhong, mo = chuan
@@ -304,16 +310,16 @@ def _extra_keti(chuan: list[str], ke: list[dict[str, Any]], jiang: dict[str, str
         effect = 4 if ju_el == day_el or ELEMENT_GEN[ju_el] == day_el else -4
         add("全局", effect, f"三传{ju}，事有关联而气聚，吉凶皆因之加重。")
     steps = {(_b(chuan[i + 1]) - _b(chuan[i])) % 12 for i in range(2)}
-    if steps == {2}:
-        add("间传", 2, "三传隔位而进，事多间隔层次，进退有度，迟缓而成。")
-    elif steps == {1}:
-        add("连珠", 4, "三传相连如贯珠，事情连贯绵长，接续不绝。")
+    if steps == {2} or steps == {10}:
+        add("间传", 2, "三传隔位而进或隔位而退，事多间隔层次，有进有退。")
+    elif steps == {1} or steps == {11}:
+        add("连珠", 4, "三传相连如贯珠，进退顺递，事情连贯绵长，接续不绝。")
     if day_branch in ZHONG and tops <= ZHONG and set(chuan) <= ZHONG:
         add("三交", -12, "四仲日占，四课上神与三传皆仲，三交主阴私不明，事多纠葛。")
-    if len(tops) == 4 and relations == {"下贼上"}:
-        add("无禄", -15, "四课皆下贼上，尊卑失序，小人无礼肆纵横。")
     if len(tops) == 4 and relations == {"上克下"}:
-        add("绝嗣", -15, "四课皆上克下，尊长无靠，事多乖离。")
+        add("无禄", -15, "四课皆上克下，上克无禄，尊长无靠，事多乖离。")
+    if len(tops) == 4 and relations == {"下贼上"}:
+        add("绝嗣", -15, "四课皆下贼上，下克绝嗣，尊卑失序，小人无礼肆纵横。")
     if day_branch in ZHONG and day_stem in "乙戊己辛壬":
         add("九丑", -8, "九丑日占，乙戊己辛壬配子午卯酉，事多不睦，男女乖违。")
     if chu in ("辰", "戌") and chu_ground in (JI_GONG[day_stem], day_branch):
@@ -326,10 +332,12 @@ def _extra_keti(chuan: list[str], ke: list[dict[str, Any]], jiang: dict[str, str
         add("闭口", -2, "旬尾加旬首发用，闭口不言，事多隐秘难明。")
     if gui_ground in ("卯", "酉"):
         add("励德", 0, "天乙立于卯酉，励德修业，宜进德修业而不宜躁进。")
-    if ELEMENT_CTRL[hour_stem_el] == day_el and ELEMENT_CTRL[_el(chu)] == day_el:
-        add("天网", -10, "时与用神俱克日，如天网四张，行事受阻，宜静待时机。")
-    if ELEMENT_CTRL[_el(chu)] == day_el and MU[_el(chu)] in chuan:
-        add("鬼墓", -8, "日干之鬼入墓发用，事多昏晦不明，宜防暗昧之事。")
+    if ELEMENT_CTRL[hour_el] == day_el and ELEMENT_CTRL[_el(chu)] == day_el:
+        add("天网", -10, "占时与用神俱克日干，如天网四张，行事受阻，宜静待时机。")
+    chu_el = _el(chu)
+    if (ELEMENT_CTRL[chu_el] == day_el and chu == SHIGAN_MU[day_stem]) or \
+       (ELEMENT_CTRL[chu_el] == _el(day_branch) and chu == MU[_el(day_branch)]):
+        add("鬼墓", -8, "发用为日鬼又入墓，或为支鬼又入墓，事多昏晦不明，宜防暗昧之事。")
     return found
 
 
@@ -379,7 +387,6 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     day_branch = BRANCHES[fp["day"]["branch"]]
     hour_branch = BRANCHES[fp["hour"]["branch"]]
     day_el = STEM_ELEMENTS[fp["day"]["stem"]]
-    gang = day_stem in "甲丙戊庚壬"
     yuejiang = _yuejiang(dt)
     shift = (_b(yuejiang["branch"]) - _b(hour_branch)) % 12
 
@@ -406,7 +413,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     keti = picked["keti"]
     keti_base = "涉害" if keti.startswith("涉害") else keti
 
-    daynight = "昼" if 4 <= _b(hour_branch) <= 9 else "夜"
+    daynight = "昼" if 3 <= _b(hour_branch) <= 8 else "夜"
     gui_day, gui_night = GUIREN[day_stem]
     gui = gui_day if daynight == "昼" else gui_night
     gui_ground = under(gui)
@@ -425,8 +432,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     dun = {BRANCHES[(head_idx + k) % 12]: STEMS[(head_idx + k) % 10] for k in range(10)}
     season = SEASON_BY_MONTH[fp["month"]["branch"]]
     states = {branch: WANGXIANG[season][_el(branch)] for branch in BRANCHES}
-    hour_stem_el = STEM_ELEMENTS[fp["hour"]["stem"]]
-    extra = _extra_keti(chuan, ke, jiang, day_stem, day_branch, day_el, states, xun, hour_stem_el, dun, gui_ground, under(chuan[0]))
+    extra = _extra_keti(chuan, ke, jiang, day_stem, day_branch, day_el, states, xun, _el(hour_branch), dun, gui_ground, under(chuan[0]))
     fortune, score, verdict = _build_fortune(day_el, states, xun["kong"], keti, extra, chuan, jiang)
 
     chuan_out = []

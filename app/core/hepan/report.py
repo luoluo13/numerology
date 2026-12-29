@@ -53,7 +53,7 @@ def _tips(a: dict[str, Any], b: dict[str, Any], wuxing: dict[str, Any], relation
     else:
         tips.append("当前运势节奏大体协调，适合把共同目标拆成可执行的小步骤，稳步推进。")
     if relation_type in ("情侣", "婚姻"):
-        tips.append("感情经营重在稳定沟通与共同生活细节，合盘只作参照，不能替代现实中的了解与选择。")
+        tips.append("感情经营重在稳定沟通与共同生活细节，可依合盘所示互补之处用心经营。")
     elif relation_type == "合作":
         tips.append("合作共事宜先明确分工、权责与利益分配，再谈默契，重要约定建议落在书面。")
     elif relation_type == "亲子":
@@ -141,7 +141,7 @@ def build_sections(
         principle = "合冲情性与夫妻宫位之理" if romantic else "合冲情性与日支宫位之理"
         sections.append({
             "title": "典籍参证",
-            "content": "；".join(refs) + f"。典籍所论重在{principle}，可作观察参考，不宜机械套断。",
+            "content": "；".join(refs) + f"。典籍所论重在{principle}，正可依此参详两人相处之机。",
             "source": hits[0].get("book", "三命通会"),
         })
     return sections

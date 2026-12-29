@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .. import bazi, calendar as cal
+from .. import bazi
 
 ELEMENTS = ["木", "火", "土", "金", "水"]
 ELEMENT_GENERATES = {"木": "火", "火": "土", "土": "金", "金": "水", "水": "木"}
@@ -170,11 +170,3 @@ def public_person(person: dict[str, Any]) -> dict[str, Any]:
         "current_cycle": person.get("current_cycle"),
         "summary": person.get("summary", ""),
     }
-
-
-def element_of_stem(stem: str) -> str:
-    return cal.STEM_ELEMENTS[cal.STEMS.index(stem)] if stem in cal.STEMS else ""
-
-
-def element_of_branch(branch: str) -> str:
-    return cal.BRANCH_ELEMENTS[cal.BRANCHES.index(branch)] if branch in cal.BRANCHES else ""

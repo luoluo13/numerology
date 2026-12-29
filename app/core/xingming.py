@@ -311,9 +311,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
             return "比和", 1
         if ELEMENT_GEN[a] == b or ELEMENT_GEN[b] == a:
             return "相生", 1
-        if ELEMENT_CTRL[a] == b or ELEMENT_CTRL[b] == a:
-            return "相克", -1
-        return "受生", 0
+        return "相克", -1
 
     rel1, s1 = _rel(tian_el, ren_el)
     rel2, s2 = _rel(ren_el, di_el)
@@ -375,7 +373,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
             "title": "综合建议",
             "content": (
                 f"姓名五格综合评为{fortune}。人格为姓名之核心，{grids['人格']['desc']}"
-                "姓名数理属于传统姓名文化范畴，字义、音韵与个人品格修养同样重要，本推演仅供文化参考。"
+                "姓名数理本于传统姓名文化，字义、音韵与个人品格修养同样重要，宜内外兼修以成其名。"
             ),
         },
     ]

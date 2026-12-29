@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import re
 
-FORBIDDEN_CHARS = ["·", "•", "・", "/", "／", "\\", "—", "–", "―", "－", "——", "（", "）", "(", ")"]
-
 _PAREN_RE = re.compile(r"[（(][^（()）]*[）)]")
 _REPLACE_MAP = {
     "·": "，",
@@ -95,10 +93,3 @@ def sanitize_payload(value):
     if isinstance(value, dict):
         return {k: sanitize_payload(v) for k, v in value.items()}
     return value
-
-
-def compact(text: str, limit: int = 120) -> str:
-    text = re.sub(r"\s+", " ", text or "").strip()
-    if len(text) <= limit:
-        return text
-    return text[:limit] + "…"

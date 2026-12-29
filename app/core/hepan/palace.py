@@ -146,7 +146,7 @@ def analyze(a: dict[str, Any], b: dict[str, Any], relations: dict[str, Any], rel
                 points.append(f"{other['name']}命局中{star.get('element', '')}气较旺，占{pct:.0f}%，对{owner['name']}的配偶星有支撑")
             elif pct >= 15:
                 s += 2
-                points.append(f"{other['name']}命局中{star.get('element', '')}气适中，占{pct:.0f}%，可作配偶星参照")
+                points.append(f"{other['name']}命局中{star.get('element', '')}气适中，占{pct:.0f}%，与配偶星气势相称")
             elif pct <= 6:
                 s -= 3
                 cautions.append(f"{owner['name']}的{star.get('label', '配偶星')}属{star.get('element', '')}，在{other['name']}命局中偏弱，关系中更需要主动表达与确认")

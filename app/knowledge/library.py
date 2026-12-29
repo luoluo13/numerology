@@ -156,10 +156,6 @@ def search(query: str, book: str | None = None, limit: int = 30) -> list[dict[st
     return results
 
 
-def book_text(book: str) -> str:
-    return load_books().get(book, "")
-
-
 # ---------- 穷通宝鉴调候条目 ----------
 
 @lru_cache(maxsize=1)
@@ -280,18 +276,18 @@ def qiongtong_lookup(day_stem: str, month_name: str) -> dict[str, Any]:
         if combined:
             return {"title": display_title, "paragraphs": combined[:4], "source": "穷通宝鉴"}
 
-    # 四、没有对应条文则留空，交由扶抑参考与其余依据处理
+    # 四、该月独立条文缺失时，回退到同季同干总结句，如「三冬丁火，甲木为尊…」
+    summary_prefix = f"三{season}{day_stem}"
+    summary_paras: list[str] = []
+    for key, paras in entries.items():
+        if day_stem not in key:
+            continue
+        for para in paras:
+            if para.startswith(summary_prefix) and para not in summary_paras:
+                summary_paras.append(para)
+    if summary_paras:
+        concise = [p for p in summary_paras if len(p) <= 40]
+        return {"title": f"{summary_prefix}总论", "paragraphs": (concise or summary_paras)[:2], "source": "穷通宝鉴"}
+
+    # 五、没有对应条文则留空，交由扶抑参考与其余依据处理
     return {"title": "", "paragraphs": [], "source": "穷通宝鉴"}
-
-
-def qiongtong_stats() -> dict[str, Any]:
-    entries = _qiongtong_entries()
-    months = ["正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"]
-    stems = "甲乙丙丁戊己庚辛壬癸"
-    missing = []
-    for m in months:
-        for s in stems:
-            res = qiongtong_lookup(s, m)
-            if not res["paragraphs"]:
-                missing.append(f"{m}{s}")
-    return {"entries": len(entries), "missing": missing}
