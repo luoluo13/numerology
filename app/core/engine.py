@@ -328,12 +328,13 @@ def build_resource_context(resources: dict[str, Any]) -> str:
         parts.append("典籍阁可查书目：" + "、".join(books))
 
     profiles = resources.get("profiles") or []
+    profile_seq = {p["id"]: p.get("seq", index + 1) for index, p in enumerate(profiles)}
     if profiles:
         lines = []
         for p in profiles[:20]:
             note = f" 备注{sanitize_text(p['notes'])[:80]}" if p.get("notes") else ""
             lines.append(
-                f"档案{p['id']} 姓名{p.get('name', '')} 性别{p.get('gender', '')} "
+                f"档案{p.get('seq', profile_seq.get(p['id'], p['id']))} 姓名{p.get('name', '')} 性别{p.get('gender', '')} "
                 f"出生{p.get('birth_datetime', '')} 城市{p.get('city') or '未填'} "
                 f"摘要{sanitize_text(p.get('bazi_summary') or '')[:120]}{note}"
             )
@@ -350,9 +351,10 @@ def build_resource_context(resources: dict[str, Any]) -> str:
     if readings:
         lines = []
         for r in readings[:20]:
+            linked = profile_seq.get(r.get("profile_id"), r.get("profile_id")) if r.get("profile_id") else "无"
             lines.append(
-                f"记录{r['id']} 类型{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))} "
-                f"标题{sanitize_text(r.get('title') or '')} 关联档案{r.get('profile_id') or '无'} "
+                f"记录{r.get('seq', r['id'])} 类型{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))} "
+                f"标题{sanitize_text(r.get('title') or '')} 关联档案{linked} "
                 f"摘要{sanitize_text(r.get('summary') or '')[:140]} 时间{r.get('created_at', '')}"
             )
         parts.append("推演记录目录，可据此定位用户提到的历史记录：\n" + "\n".join(lines))
@@ -360,7 +362,7 @@ def build_resource_context(resources: dict[str, Any]) -> str:
     for r in resources.get("focus_readings") or []:
         ctx = r.get("context") or ""
         parts.append(
-            f"已调取推演记录 {r['id']}，类型{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
+            f"已调取推演记录{r.get('seq', r['id'])}，类型{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
             f"标题{sanitize_text(r.get('title') or '')}，时间{r.get('created_at', '')}：\n{ctx[:1800]}"
         )
 
@@ -393,7 +395,7 @@ def resource_reply(question: str, resources: dict[str, Any], profile: dict[str, 
             lines = ["以下为命例档案中查到的资料："]
             for p in profiles[:10]:
                 lines.append(
-                    f"档案{p['id']}，{p.get('name', '')}，{p.get('gender', '')}，"
+                    f"档案{p.get('seq', p['id'])}，{p.get('name', '')}，{p.get('gender', '')}，"
                     f"出生{p.get('birth_datetime', '')}，城市{p.get('city') or '未填'}，"
                     f"{p.get('bazi_summary') or ''}"
                 )
@@ -410,7 +412,7 @@ def resource_reply(question: str, resources: dict[str, Any], profile: dict[str, 
             lines = ["以下为从推演记录中调取的资料："]
             for r in focus_readings[:2]:
                 lines.append(
-                    f"记录{r['id']}，{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
+                    f"记录{r.get('seq', r['id'])}，{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
                     f"{r.get('title', '')}。\n{r.get('context', '')[:1200]}"
                 )
             blocks.append("\n".join(lines))
@@ -420,7 +422,7 @@ def resource_reply(question: str, resources: dict[str, Any], profile: dict[str, 
                 lines = ["推演记录目录如下："]
                 for r in readings[:10]:
                     lines.append(
-                        f"记录{r['id']}，{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
+                        f"记录{r.get('seq', r['id'])}，{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
                         f"{r.get('title', '')}，{r.get('created_at', '')}"
                     )
                 blocks.append("\n".join(lines))

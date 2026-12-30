@@ -24,7 +24,7 @@ DEFAULT_SETTINGS = {
     "api_key": "",
     "model": "",
     "temperature": 0.7,
-    "max_tokens": 1600,
+    "max_tokens": 4096,
     "assistant_name": "玄枢",
 }
 

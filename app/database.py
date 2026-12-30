@@ -119,14 +119,32 @@ def save_settings(updates: dict[str, Any]) -> dict[str, Any]:
 
 def list_profiles() -> list[dict[str, Any]]:
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM profiles ORDER BY updated_at DESC, id DESC").fetchall()
+        rows = conn.execute(
+            "SELECT p.*, (SELECT COUNT(*) FROM profiles p2 WHERE p2.id <= p.id) AS seq "
+            "FROM profiles p ORDER BY p.updated_at DESC, p.id DESC"
+        ).fetchall()
     return [dict(r) for r in rows]
 
 
 def get_profile(profile_id: int) -> dict[str, Any] | None:
     with connect() as conn:
-        row = conn.execute("SELECT * FROM profiles WHERE id=?", (profile_id,)).fetchone()
+        row = conn.execute(
+            "SELECT p.*, (SELECT COUNT(*) FROM profiles p2 WHERE p2.id <= p.id) AS seq "
+            "FROM profiles p WHERE p.id=?",
+            (profile_id,),
+        ).fetchone()
     return row_to_dict(row)
+
+
+def get_profile_by_number(number: int) -> dict[str, Any] | None:
+    """按当前显示序号取档案，序号按创建顺序自动连续编号。"""
+    if number < 1:
+        return None
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id FROM profiles ORDER BY id ASC LIMIT 1 OFFSET ?", (number - 1,)
+        ).fetchone()
+    return get_profile(row["id"]) if row else None
 
 
 def create_profile(data: dict[str, Any]) -> dict[str, Any]:
@@ -198,13 +216,29 @@ def _reading_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
 
 def get_reading(reading_id: int) -> dict[str, Any] | None:
     with connect() as conn:
-        row = conn.execute("SELECT * FROM readings WHERE id=?", (reading_id,)).fetchone()
+        row = conn.execute(
+            "SELECT r.*, (SELECT COUNT(*) FROM readings r2 WHERE r2.id <= r.id) AS seq "
+            "FROM readings r WHERE r.id=?",
+            (reading_id,),
+        ).fetchone()
     return _reading_row(row)
+
+
+def get_reading_by_number(number: int) -> dict[str, Any] | None:
+    """按当前显示序号取记录，序号随剩余记录自动连续更新。"""
+    if number < 1:
+        return None
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id FROM readings ORDER BY id ASC LIMIT 1 OFFSET ?", (number - 1,)
+        ).fetchone()
+    return get_reading(row["id"]) if row else None
 
 
 def list_reading_meta(limit: int = 60, technique: str | None = None, q: str | None = None) -> list[dict[str, Any]]:
     sql = (
         "SELECT id, technique, title, profile_id, input_json, summary, created_at, "
+        "(SELECT COUNT(*) FROM readings r2 WHERE r2.id <= readings.id) AS seq, "
         "CASE WHEN ai_text IS NOT NULL AND ai_text != '' THEN 1 ELSE 0 END AS has_ai "
         "FROM readings"
     )

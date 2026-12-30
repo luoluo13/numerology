@@ -1656,7 +1656,7 @@ async function loadRecords() {
           <p>${escapeHtml(cleanText(it.summary || ""))}</p>
         </div>
         <div class="record-meta">
-          <div>${escapeHtml(techLabel(it.technique))}${it.has_ai ? " 已解读" : ""}</div>
+          <div>${it.seq ? `第${it.seq}条 · ` : ""}${escapeHtml(techLabel(it.technique))}${it.has_ai ? " 已解读" : ""}</div>
           <div>${escapeHtml(fmtTime(it.created_at))}</div>
         </div>
         <div class="record-actions">
@@ -1690,7 +1690,7 @@ async function openReadingModal(id, autoAi = false) {
     const reading = res.item;
     openModal(`
       <div class="modal-head">
-        <h2>${escapeHtml(cleanText(reading.title))}</h2>
+        <h2>${reading.seq ? `记录${reading.seq} · ` : ""}${escapeHtml(cleanText(reading.title))}</h2>
         <button class="modal-close" data-close-modal>${ICONS.close}</button>
       </div>
       <div id="record-detail-body" class="result-panel"></div>
@@ -1846,7 +1846,8 @@ function renderSettings(view) {
           </div>
           <div class="field">
             <label>最大输出长度</label>
-            <input class="input" type="number" id="set-tokens" min="200" max="8192" step="100" value="${Number(s.max_tokens ?? 1600)}" />
+            <input class="input" type="number" id="set-tokens" min="200" max="8192" step="100" value="${Number(s.max_tokens ?? 4096)}" />
+            <span class="hint">推理模型会额外消耗输出额度，建议设为 4096 以上；输出未完毕时系统会自动续写补齐。</span>
           </div>
         </div>
         <div class="form-actions">
@@ -1891,7 +1892,7 @@ function renderSettings(view) {
       model: $("#set-model", view).value.trim(),
       assistant_name: $("#set-name", view).value.trim() || "玄枢",
       temperature: Number(temp.value),
-      max_tokens: Number($("#set-tokens", view).value) || 1600,
+      max_tokens: Number($("#set-tokens", view).value) || 4096,
     };
     const key = $("#set-key", view).value.trim();
     if (key) payload.api_key = key;

@@ -41,7 +41,7 @@ def _payload(settings: dict[str, Any], messages: list[dict[str, str]], stream: b
         "model": settings.get("model", ""),
         "messages": messages,
         "temperature": float(settings.get("temperature", 0.7)),
-        "max_tokens": int(max_tokens or settings.get("max_tokens", 1600)),
+        "max_tokens": int(max_tokens or settings.get("max_tokens", 4096)),
         "stream": stream,
     }
 
@@ -115,65 +115,153 @@ def _extract_stream_text(raw: str) -> str:
     return "".join(parts)
 
 
+_TRUNCATION_REASONS = {"length", "max_tokens", "MAX_TOKENS"}
+_OPEN_ENDINGS = "。！？…；：!?.」』）】》\n"
+_MAX_CONTINUATIONS = 4
+_CONTINUE_PROMPT = (
+    "请直接接着你上一条回复的末尾继续写完，保持原有结构与语气，"
+    "不要重复已经输出的内容，不要输出过渡语，也不必重新分析，直接续写。"
+)
+
+
+def _strip_repeated_prefix(previous: str, addition: str) -> str:
+    """去掉续写开头与上文结尾重复的部分，避免拼接处出现重句。"""
+    if not previous or not addition:
+        return addition
+    max_size = min(len(previous), len(addition), 800)
+    for size in range(max_size, 5, -1):
+        if previous.endswith(addition[:size]):
+            return addition[size:]
+    return addition
+
+
+async def _stream_round(
+    endpoint: str,
+    settings: dict[str, Any],
+    messages: list[dict[str, str]],
+    max_tokens: int | None,
+    timeout: float,
+    state: dict[str, Any],
+) -> AsyncIterator[str]:
+    """执行一轮流式请求，逐片产出正文，并记录 finish_reason 与是否收到 DONE。"""
+    payload = _payload(settings, messages, stream=True, max_tokens=max_tokens)
+    async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=15.0)) as client:
+        async with client.stream("POST", endpoint, headers=_headers(settings), json=payload) as resp:
+            if resp.status_code >= 400:
+                body = (await resp.aread()).decode("utf-8", errors="ignore")
+                raise _error_from_response(resp.status_code, body)
+            content_type = resp.headers.get("content-type", "")
+            if "application/json" in content_type and "event-stream" not in content_type:
+                body = (await resp.aread()).decode("utf-8", errors="ignore")
+                try:
+                    data = json.loads(body)
+                    content = data["choices"][0]["message"]["content"]
+                    if isinstance(content, list):
+                        content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+                    state["done"] = True
+                    if content:
+                        yield content
+                    return
+                except Exception:
+                    raise AIError("接口返回格式无法解析")
+            async for line in resp.aiter_lines():
+                line = line.strip()
+                if not line:
+                    continue
+                if line.startswith("data:"):
+                    data = line[5:].strip()
+                elif line.startswith("{"):
+                    data = line
+                else:
+                    continue
+                if data == "[DONE]":
+                    state["done"] = True
+                    break
+                try:
+                    obj = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                if obj.get("error"):
+                    err = obj["error"]
+                    raise AIError(err.get("message", "接口返回错误") if isinstance(err, dict) else str(err))
+                choices = obj.get("choices") or []
+                if not choices:
+                    continue
+                choice = choices[0]
+                fr = choice.get("finish_reason")
+                if fr:
+                    state["finish"] = fr
+                delta = choice.get("delta") or {}
+                content = delta.get("content")
+                if content is None and choice.get("message"):
+                    content = choice["message"].get("content")
+                if not content:
+                    continue
+                if isinstance(content, list):
+                    content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+                if content:
+                    yield content
+
+
 async def chat_stream(settings: dict[str, Any], messages: list[dict[str, str]], max_tokens: int | None = None, timeout: float = 180.0) -> AsyncIterator[str]:
     endpoint = normalize_endpoint(settings.get("api_base", ""))
-    payload = _payload(settings, messages, stream=True, max_tokens=max_tokens)
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=15.0)) as client:
-            async with client.stream("POST", endpoint, headers=_headers(settings), json=payload) as resp:
-                if resp.status_code >= 400:
-                    body = (await resp.aread()).decode("utf-8", errors="ignore")
-                    raise _error_from_response(resp.status_code, body)
-                content_type = resp.headers.get("content-type", "")
-                if "application/json" in content_type and "event-stream" not in content_type:
-                    body = (await resp.aread()).decode("utf-8", errors="ignore")
-                    try:
-                        data = json.loads(body)
-                        content = data["choices"][0]["message"]["content"]
-                        if isinstance(content, list):
-                            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-                        if content:
-                            yield content
-                        return
-                    except Exception:
-                        raise AIError("接口返回格式无法解析")
-                async for line in resp.aiter_lines():
-                    line = line.strip()
-                    if not line:
-                        continue
-                    if line.startswith("data:"):
-                        data = line[5:].strip()
-                    elif line.startswith("{"):
-                        data = line
-                    else:
-                        continue
-                    if data == "[DONE]":
-                        break
-                    try:
-                        obj = json.loads(data)
-                    except json.JSONDecodeError:
-                        continue
-                    if obj.get("error"):
-                        err = obj["error"]
-                        raise AIError(err.get("message", "接口返回错误") if isinstance(err, dict) else str(err))
-                    choices = obj.get("choices") or []
-                    if not choices:
-                        continue
-                    choice = choices[0]
-                    delta = choice.get("delta") or {}
-                    content = delta.get("content")
-                    if content is None and choice.get("message"):
-                        content = choice["message"].get("content")
-                    if content:
-                        if isinstance(content, list):
-                            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-                        yield content
-    except AIError:
-        raise
-    except httpx.TimeoutException:
-        raise AIError("接口响应超时，请稍后重试")
-    except httpx.HTTPError as exc:
-        raise AIError(f"无法连接接口，请检查地址与网络 {exc.__class__.__name__}")
+    accumulated = ""
+    request_messages = list(messages)
+    empty_rounds = 0
+    base_tokens = int(max_tokens or settings.get("max_tokens", 4096))
+    current_limit = base_tokens
+    for round_idx in range(_MAX_CONTINUATIONS + 1):
+        before_len = len(accumulated)
+        state: dict[str, Any] = {"finish": None, "done": False}
+        buffered_parts: list[str] = []
+        try:
+            async for piece in _stream_round(endpoint, settings, request_messages, current_limit, timeout, state):
+                if round_idx == 0:
+                    accumulated += piece
+                    yield piece
+                else:
+                    buffered_parts.append(piece)
+        except AIError:
+            raise
+        except httpx.TimeoutException:
+            raise AIError("接口响应超时，请稍后重试")
+        except httpx.HTTPError as exc:
+            raise AIError(f"无法连接接口，请检查地址与网络 {exc.__class__.__name__}")
+
+        if round_idx > 0:
+            segment = "".join(buffered_parts)
+            new_part = _strip_repeated_prefix(accumulated, segment)
+            if new_part:
+                accumulated += new_part
+                for i in range(0, len(new_part), 48):
+                    yield new_part[i:i + 48]
+
+        round_added = len(accumulated) - before_len
+        if round_idx > 0 and round_added == 0:
+            empty_rounds += 1
+            current_limit = min(8192, current_limit * 2)
+            if empty_rounds >= 2:
+                break
+        else:
+            empty_rounds = 0
+
+        truncated = state["finish"] in _TRUNCATION_REASONS
+        if not truncated and state["finish"] is None and not state["done"]:
+            tail = accumulated.rstrip()
+            if tail and tail[-1] not in _OPEN_ENDINGS:
+                truncated = True
+        if not truncated or round_idx >= _MAX_CONTINUATIONS:
+            break
+        if accumulated:
+            request_messages = list(messages) + [
+                {"role": "assistant", "content": accumulated},
+                {"role": "user", "content": _CONTINUE_PROMPT},
+            ]
+        else:
+            request_messages = list(messages) + [
+                {"role": "user", "content": "上一次回复没有输出正文，请直接输出完整正文，不必展开分析过程。"}
+            ]
+
 
 
 async def test_connection(settings: dict[str, Any]) -> dict[str, Any]:

@@ -93,6 +93,10 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
             focus_profile = p
             break
     if not focus_profile:
+        pm = re.search(r"档案\s*(\d{1,4})", content)
+        if pm:
+            focus_profile = db.get_profile_by_number(int(pm.group(1)))
+    if not focus_profile:
         focus_profile = profile
     if not focus_profile and len(profiles) == 1 and (
         technique in ("bazi", "ziwei") or any(k in content for k in ("我的", "命盘", "档案", "八字", "命主"))
@@ -130,6 +134,7 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
             ctx = ctx[:1800] + "…"
         focus_readings.append({
             "id": full["id"],
+            "seq": full.get("seq") or item.get("seq") or 0,
             "technique": full.get("technique", ""),
             "title": full.get("title", ""),
             "created_at": full.get("created_at", ""),
@@ -137,9 +142,9 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
         })
 
     for m in re.finditer(r"(?:记录|编号|#)\s*(\d{1,4})", content):
-        add_reading(db.get_reading(int(m.group(1))))
+        add_reading(db.get_reading_by_number(int(m.group(1))))
     for m in re.finditer(r"第\s*(\d{1,4})\s*(?:条|个)?(?:记录|推演|卦例)", content):
-        add_reading(db.get_reading(int(m.group(1))))
+        add_reading(db.get_reading_by_number(int(m.group(1))))
 
     tech_hint = None
     if any(k in content for k in ("奇门", "遁甲", "值符", "值使", "九星", "八门", "八神", "阳遁", "阴遁", "超神", "接气", "置闰", "拆补")):
@@ -254,7 +259,7 @@ def _public_settings(settings: dict[str, Any]) -> dict[str, Any]:
         "has_key": bool(key),
         "model": settings.get("model", ""),
         "temperature": settings.get("temperature", 0.7),
-        "max_tokens": settings.get("max_tokens", 1600),
+        "max_tokens": settings.get("max_tokens", 4096),
         "assistant_name": settings.get("assistant_name", "玄枢"),
         "configured": ai_client.is_configured(settings),
     }
