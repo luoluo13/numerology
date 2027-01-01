@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 
-_PAREN_RE = re.compile(r"[（(][^（()）]*[）)]")
 _REPLACE_MAP = {
     "·": "，",
     "•": "，",
@@ -26,10 +25,6 @@ def sanitize_text(text: str) -> str:
     if not text:
         return ""
     text = text.replace("\r\n", "\n")
-    prev = None
-    while prev != text:
-        prev = text
-        text = _PAREN_RE.sub("", text)
     for bad, good in _REPLACE_MAP.items():
         text = text.replace(bad, good)
     # 清理多余空白与连续标点
@@ -42,26 +37,15 @@ def sanitize_text(text: str) -> str:
 
 
 class StreamSanitizer:
-    """流式输出净化器，处理跨分片的禁用符号与括号内容。"""
+    """流式输出净化器，处理跨分片的禁用符号并保留括注。"""
 
     def __init__(self) -> None:
-        self.paren_depth = 0
-        self.buffer = ""
         self.last = ""
 
     def feed(self, chunk: str) -> str:
         out = []
         last = self.last
         for ch in chunk:
-            if ch in "（(":
-                self.paren_depth += 1
-                continue
-            if ch in "）)":
-                if self.paren_depth > 0:
-                    self.paren_depth -= 1
-                continue
-            if self.paren_depth > 0:
-                continue
             mapped = _REPLACE_MAP.get(ch, ch)
             # 跨分片清理重复标点，避免出现 ，、 或 ，。 这样的拼接
             if mapped in "，、" and last in "，、":
@@ -91,5 +75,7 @@ def sanitize_payload(value):
     if isinstance(value, list):
         return [sanitize_payload(v) for v in value]
     if isinstance(value, dict):
-        return {k: sanitize_payload(v) for k, v in value.items()}
+        if value.get("verbatim") is True:
+            return value.copy()
+        return {k: v if k in {"snippet", "passages", "paragraphs", "case_references", "original"} else sanitize_payload(v) for k, v in value.items()}
     return value

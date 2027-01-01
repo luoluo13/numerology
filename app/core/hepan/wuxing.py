@@ -33,6 +33,13 @@ def analyze(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
     avoid_a = list(a.get("favorable", {}).get("avoid") or [])
     avoid_b = list(b.get("favorable", {}).get("avoid") or [])
 
+    # 保留既有逐元素等权平均，拆出每项在互补分中的实际贡献。
+    details = []
+    for role, person, pct, needed in (("甲方", a, pct_b, fav_a), ("乙方", b, pct_a, fav_b)):
+        for el in needed:
+            details.append(dict(role=role, element=el,
+                                use="主用" if el in person["favorable"]["primary"] else "次用",
+                                pct=pct.get(el, 0), contribution=_support(pct, [el]) / (2 * len(needed))))
     support_a = _support(pct_b, fav_a)
     support_b = _support(pct_a, fav_b)
     mutual_support = (support_a + support_b) / 2
@@ -111,6 +118,7 @@ def analyze(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
         "fav_b": fav_b,
         "avoid_a": avoid_a,
         "avoid_b": avoid_b,
+        "support_details": details,
         "shared_favorable": shared_favorable,
         "shared_avoid": shared_avoid,
         "conflicts": conflicts,

@@ -1781,7 +1781,7 @@ function renderLibraryResults() {
       const safe = escapeHtml(r.snippet);
       const marked = q ? safe.split(escapeHtml(q)).join(`<mark>${escapeHtml(q)}</mark>`) : safe;
       return `<div class="lib-result" style="animation-delay:${Math.min(i * 0.03, 0.3)}s">
-        <div class="lib-result-head"><b>${escapeHtml(r.book)}</b><span>${escapeHtml(cleanText(r.title))}</span></div>
+        <div class="lib-result-head"><b>${escapeHtml(r.book)}</b><span>${escapeHtml(r.title)} 第${escapeHtml(r.line)}行</span></div>
         <p>${marked}</p>
       </div>`;
     }).join("");

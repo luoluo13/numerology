@@ -29,6 +29,9 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("两位命主都需要完整的出生时间")
 
     relation_type = normalize_relation_type(payload.get("relation_type"))
+    if payload.get("as_of"):
+        profile_a = dict(profile_a, as_of=payload["as_of"])
+        profile_b = dict(profile_b, as_of=payload["as_of"])
     a = base.prepare_person(profile_a, "甲")
     b = base.prepare_person(profile_b, "乙")
 

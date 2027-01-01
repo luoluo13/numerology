@@ -9,7 +9,7 @@ function renderSections(sections = []) {
   return `<div class="sections">${sections.map((s, i) => `
     <section class="paper-card text-section" style="animation:fadeUp .45s ease both;animation-delay:${i * 0.05}s">
       <h3>${escapeHtml(cleanText(s.title || ""))}${s.source ? `<span class="src">${escapeHtml(cleanText(s.source))}</span>` : ""}</h3>
-      <p>${escapeHtml(cleanText(s.content || ""))}</p>
+      <p>${escapeHtml(s.verbatim ? s.content : cleanText(s.content || "")).replace(/\n/g, "<br>")}</p>
     </section>`).join("")}</div>`;
 }
 
@@ -105,14 +105,16 @@ function renderBaziVisual(r) {
         <div class="tag-row" style="margin-top:0">
           ${(fav.tiaohou_stems || []).length
             ? `<span class="chip jade">调候用神 ${escapeHtml(fav.tiaohou_stems.join("、"))}</span>`
-            : `<span class="chip jade">喜用 ${escapeHtml((fav.primary || fav.elements || []).join("、"))}</span>`}
+            : ""}
+          <span class="chip jade">全局主用 ${escapeHtml((fav.primary || []).join("、"))}</span>
+          ${(fav.secondary || []).length ? '<span class="chip">次用 ' + escapeHtml(fav.secondary.join("、")) + '</span>' : ''}
           ${(fav.fuyi_elements || []).length ? `<span class="chip gold">扶抑 喜${escapeHtml(fav.fuyi_elements.join("、"))}</span>` : ""}
           ${(fav.avoid || []).length ? `<span class="chip red">忌 ${escapeHtml(fav.avoid.join("、"))}</span>` : ""}
         </div>
         <div class="kv" style="margin-top:12px"><span>取用依据</span><span>${escapeHtml(fav.reason || "")}${fav.caution ? escapeHtml(fav.caution) : ""}</span></div>
         <div class="kv"><span>当前流年</span><span>${r.current_year?.year || ""}年 ${escapeHtml(r.current_year?.gz || "")}，主${escapeHtml(r.current_year?.ten_god || "")}</span></div>
         <div class="kv"><span>神煞提示</span><span>${shenshaHtml}</span></div>
-        ${tiaohou.title ? `<div class="kv"><span>调候条目</span><span>穷通宝鉴 ${escapeHtml(tiaohou.title)}</span></div>` : ""}
+        ${tiaohou.title ? `<div class="kv"><span>调候条目</span><span>穷通宝鉴 ${escapeHtml((tiaohou.passages || []).map(p => p.title + "第" + p.line + "行").join("、") || tiaohou.title)}</span></div>` : ""}
       </div>
     </div>
 
@@ -653,6 +655,8 @@ function renderZiweiVisual(r) {
       <div class="paper-card info-card">
         <h3>生年四化</h3>
         ${huaRows || '<div class="kv"><span>四化</span><span>无</span></div>'}
+        ${ln.stars ? '<div class="kv"><span>流曜</span><span>' + escapeHtml(Object.entries(ln.stars).map(([star, b]) => star + "在" + b).join("、")) + '</span></div>' : ""}
+        ${r.current_xiaoxian ? '<div class="kv"><span>小限</span><span>' + escapeHtml(r.current_xiaoxian.branch + r.current_xiaoxian.palace) + '</span></div>' : ""}
         ${lnHua ? `<div class="kv"><span>流年四化</span><span class="tag-row" style="margin:0">${lnHua}</span></div>` : ""}
       </div>
     </div>

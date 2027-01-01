@@ -43,38 +43,29 @@ def _is_heading(line: str) -> bool:
 
 
 @lru_cache(maxsize=1)
-def _chunks() -> list[dict[str, str]]:
-    chunks: list[dict[str, str]] = []
+def _chunks() -> list[dict[str, Any]]:
+    chunks: list[dict[str, Any]] = []
     for book, text in load_books().items():
         title = book
         buf: list[str] = []
         buf_len = 0
+
+        numbers = []
+        title_line = 0
 
         def flush() -> None:
             nonlocal buf, buf_len
             if not buf:
                 return
             content = "\n".join(buf).strip()
-            if content:
-                # 超长段落再按句切分，便于展示与检索
-                if len(content) > 1400:
-                    parts = re.split(r"(?<=[。！？])", content)
-                    piece = ""
-                    for part in parts:
-                        if len(piece) + len(part) > 900 and piece:
-                            chunks.append({"book": book, "title": title, "content": piece.strip()})
-                            piece = part
-                        else:
-                            piece += part
-                    if piece.strip():
-                        chunks.append({"book": book, "title": title, "content": piece.strip()})
-                else:
-                    chunks.append({"book": book, "title": title, "content": content})
+            chunks.append({"book": book, "title": title, "content": content,
+                           "numbers": numbers.copy(), "title_line": title_line})
+            numbers.clear()
             buf = []
             buf_len = 0
 
         skip_table = False
-        for raw in text.splitlines():
+        for number, raw in enumerate(text.splitlines(), 1):
             line = raw.strip()
             if not line:
                 continue
@@ -89,11 +80,12 @@ def _chunks() -> list[dict[str, str]]:
                 # 若当前缓冲已经很长，或者该短行明显是新标题，则开新段
                 if buf_len > 120 or len(line) <= 14:
                     flush()
-                    title = line
+                    title, title_line = line, number
                     continue
             if _is_heading(line) and buf_len == 0:
-                title = line
+                title, title_line = line, number
                 continue
+            numbers.append(number)
             buf.append(line)
             buf_len += len(line)
             if buf_len > 1200:
@@ -127,29 +119,20 @@ def search(query: str, book: str | None = None, limit: int = 30) -> list[dict[st
         content = chunk["content"]
         title = chunk["title"]
         pos = content.find(query)
-        if pos < 0:
-            if query in title:
-                snippet = f"{title}：{content[:180]}" + ("…" if len(content) > 180 else "")
-                results.append({
-                    "id": idx,
-                    "book": chunk["book"],
-                    "title": title,
-                    "snippet": snippet,
-                    "position": 0,
-                })
-                if len(results) >= limit:
-                    break
+        if pos < 0 and query not in title:
             continue
-        # 内容命中时保留上下文片段
-        start = max(0, pos - 70)
-        end = min(len(content), pos + len(query) + 110)
-        snippet = ("…" if start > 0 else "") + content[start:end] + ("…" if end < len(content) else "")
+        offset = content.count("\n", 0, max(0, pos))
+        number = chunk["numbers"][offset]
+        snippet = content.splitlines()[offset]
+        if pos < 0:
+            snippet = title + "\n" + snippet
+            number = chunk["title_line"] or number
         results.append({
             "id": idx,
             "book": chunk["book"],
             "title": title,
             "snippet": snippet,
-            "position": pos,
+            "position": max(0, pos), "line": number,
         })
         if len(results) >= limit:
             break
@@ -158,136 +141,68 @@ def search(query: str, book: str | None = None, limit: int = 30) -> list[dict[st
 
 # ---------- 穷通宝鉴调候条目 ----------
 
+_MONTH_NAMES = [n + "月" for n in "正 二 三 四 五 六 七 八 九 十 十一 十二".split()]
+
+# 本库《穷通宝鉴》逐月校读索引。冒号两端均包含，空格分月，逗号连接跨标题的段落。
+_MONTH_SPANS = {
+    "甲": "22:27 28,23:27 29:35 38:41 42:50,52 42:52 62 63:69 70:80 82:85 86:89 90:92",
+    "乙": "98:100 101:105 106:111 118:120,132 121:123,125:132 124:132 136:139 140:146 147:149 152:153 154:161 158:159",
+    "丙": "168:191 193:206 208:211 217:234 236:248 250:263 265:275 277:290 292:306 308:322 324:339 341:360",
+    "丁": "364:378 380:394 396:399 402:414 416:438 440:452 455:470 456,472 456,473 488:503,507 505:507 507",
+    "戊": "535,537:540 535,537:540 542:560,535 562:575 577:581 583:596 598:610 612:616 618:639 641:655 657:672 657:672",
+    "己": "675:681 683:695 697:709 711:728 711:728 711:728 730:734,736:746 730:746 730:734,736:746 748:760 748:760 748:760",
+    "庚": "772:785 787:803 805:816 818:822 824:829 830:845 847:850 852:866 868:881 883:894 896:909 911:921",
+    "辛": "924:934 936:958 960:964 966:975 977:986 988:997 999:1009 1011:1031 1033:1049 1051:1055 1057:1061 1063:1076",
+    "壬": "1090:1101 1103:1108 1110:1120 1122:1137 1139:1149 1151:1154 1156:1169 1171:1187 1189:1201 1203:1214 1216:1229 1231:1238",
+    "癸": "1241:1246 1248:1260 1262:1279 1281:1283 1284:1288 1289:1297 1299:1310 1312:1320 1322:1333 1335:1347 1349:1354 1356:1370",
+}
+
+
+def _month_parts(number, line, month):
+    """只截取连续原句，跨月段不得拼成一条引文。"""
+    if number == 42:
+        return ([line[:line.index("六月三伏")], line[line.index("或五月"):]] if month == 5
+                else [line[:line.index("五月先")], line[line.index("六月三伏"):line.index("或五月")]])
+    if number == 45:
+        return [line[:line.index("五月癸")], line[line.index("五月癸"):line.index("六月庚")] if month == 5
+                else line[line.index("六月庚"):line.index("用神既")], line[line.index("用神既"):]]
+    if number == 456:
+        start = line.index({7: "七月甲", 8: "八月甲", 9: "九月端"}[month])
+        end = line.index({7: "八月甲", 8: "七八月", 9: "大抵"}[month])
+        return [line[start:end]] + ([line[line.index("七八月"):line.index("九月端")]] if month < 9 else [])
+    if number == 535:
+        return [line[:line.index("正二月")], line[line.index("正二月"):line.index("三月先")] if month < 3
+                else line[line.index("三月先"):]]
+    if number == 736 and month != 9:
+        return [line[:line.index("九月土")]]
+    return [line]
+
+
 @lru_cache(maxsize=1)
-def _qiongtong_entries() -> dict[str, list[str]]:
-    text = load_books().get("穷通宝鉴", "")
-    entries: dict[str, list[str]] = {}
-    current = ""
-    skip_table = False
-    for raw in text.splitlines():
+def _qiongtong_index():
+    rows = {}
+    heading, head_line = "", 0
+    for n, raw in enumerate(load_books().get("穷通宝鉴", "").splitlines(), 1):
         line = raw.strip()
-        if not line or line == "穷通宝鉴":
-            continue
-        if "时日月年" in line:
-            skip_table = True
-            continue
-        if skip_table:
-            if _FOUR_STEMS_RE.match(line) or _FOUR_BRANCHES_RE.match(line):
-                continue
-            skip_table = False
-        if _HEADING_RE.match(line):
-            current = _HEADING_RE.sub(lambda m: m.group(0).rstrip("：:"), line)
-            entries.setdefault(current, [])
-            continue
-        if current:
-            entries.setdefault(current, []).append(line)
-    return entries
-
-
-_MONTH_NAMES = ["正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"]
-_SHARED_RANGES = [
-    ("正二月", ("正月", "二月")),
-    ("一二月", ("正月", "二月")),
-    ("五六月", ("五月", "六月")),
-    ("八九月", ("八月", "九月")),
-    ("十一二月", ("十一月", "十二月")),
-]
-
-
-def _shared_month_paragraphs(paras: list[str], month_name: str) -> list[str]:
-    """收集 正二月、五六月、八九月、十一二月 这类合论段落。
-
-    若合论标记本身只是短标题，则继续带入其后紧随的分述段，
-    直到遇到明确属于其他月份的段落。
-    """
-    result: list[str] = []
-    for label, months in _SHARED_RANGES:
-        if month_name not in months:
-            continue
-        for idx, para in enumerate(paras):
-            if label not in para or "时日月年" in para:
-                continue
-            result.append(para)
-            if len(para) <= 14 or para.rstrip().endswith(("：", ":")):
-                for nxt in paras[idx + 1: idx + 4]:
-                    if any(nxt.startswith(m) for m in _MONTH_NAMES if m not in months):
-                        break
-                    result.append(nxt)
-    seen = set()
-    unique = []
-    for para in result:
-        if para not in seen:
-            seen.add(para)
-            unique.append(para)
-    return unique
+        if _HEADING_RE.match(line) or n in (471, 536, 656):
+            heading, head_line = line.rstrip("：:"), n
+        elif line and "时日月年" not in line and not (_FOUR_STEMS_RE.match(line) or _FOUR_BRANCHES_RE.match(line)):
+            rows[n] = (heading, head_line, line)
+    return rows
 
 
 def qiongtong_lookup(day_stem: str, month_name: str) -> dict[str, Any]:
-    """按日干与月令从穷通宝鉴提取调候原文。
-
-    只返回与所问月令直接对应的段落；若原书该月条目缺失，宁可不取，
-    也不把相邻月份的条文误标为本月条文。
-    """
-    entries = _qiongtong_entries()
-    element_map = {"甲": "木", "乙": "木", "丙": "火", "丁": "火", "戊": "土", "己": "土", "庚": "金", "辛": "金", "壬": "水", "癸": "水"}
-    element = element_map.get(day_stem, "")
-    display_title = f"{month_name}{day_stem}{element}"
-
-    # 一、标题直接对应月令，如 正月丁火、八月辛金
-    for key, paras in entries.items():
-        if key.startswith(month_name + day_stem) and paras:
-            return {"title": key, "paragraphs": paras[:4], "source": "穷通宝鉴"}
-
-    month_num = _MONTH_NAMES.index(month_name) + 1
-    season = "春" if month_num <= 3 else "夏" if month_num <= 6 else "秋" if month_num <= 9 else "冬"
-
-    def _collect(paras: list[str]) -> list[str]:
-        exact = [p for p in paras if (month_name + day_stem) in p]
-        shared = _shared_month_paragraphs(paras, month_name)
-        combined: list[str] = []
-        for para in exact + shared:
-            if para not in combined:
-                combined.append(para)
-        return combined
-
-    # 二、季节合论，如 三春甲木、三冬乙木，段内按月分述
-    season_entries = [
-        (key, paras) for key, paras in entries.items()
-        if key.startswith(f"三{season}{day_stem}{element}") and "总论" not in key and paras
-    ]
-    other_months = [m for m in _MONTH_NAMES if m != month_name]
-    for key, paras in season_entries:
-        combined = _collect(paras)
-        if combined:
-            return {"title": display_title, "paragraphs": combined[:4], "source": "穷通宝鉴"}
-        generic = [
-            p for p in paras
-            if ("三" + season in p or (season + "月") in p)
-            and not any(m in p for m in other_months)
-        ]
-        if generic:
-            return {"title": key, "paragraphs": generic[:3], "source": "穷通宝鉴"}
-
-    # 三、其他标题下的按月段落或合论段，如 七月丁火 下的 八九月丁火、十月戊土 下的 十一二月
-    for key, paras in entries.items():
-        if day_stem not in key:
-            continue
-        combined = _collect(paras)
-        if combined:
-            return {"title": display_title, "paragraphs": combined[:4], "source": "穷通宝鉴"}
-
-    # 四、该月独立条文缺失时，回退到同季同干总结句，如「三冬丁火，甲木为尊…」
-    summary_prefix = f"三{season}{day_stem}"
-    summary_paras: list[str] = []
-    for key, paras in entries.items():
-        if day_stem not in key:
-            continue
-        for para in paras:
-            if para.startswith(summary_prefix) and para not in summary_paras:
-                summary_paras.append(para)
-    if summary_paras:
-        concise = [p for p in summary_paras if len(p) <= 40]
-        return {"title": f"{summary_prefix}总论", "paragraphs": (concise or summary_paras)[:2], "source": "穷通宝鉴"}
-
-    # 五、没有对应条文则留空，交由扶抑参考与其余依据处理
-    return {"title": "", "paragraphs": [], "source": "穷通宝鉴"}
+    month = _MONTH_NAMES.index(month_name) + 1
+    rows = _qiongtong_index()
+    passages = []
+    for span in _MONTH_SPANS[day_stem].split()[month - 1].split(","):
+        bounds = [int(n) for n in span.split(":")]
+        for n in range(bounds[0], bounds[-1] + 1):
+            if n not in rows:
+                continue
+            heading, line_no, line = rows[n]
+            for text in _month_parts(n, line, month):
+                passages.append(dict(line=n, title=heading, heading_line=line_no, text=text))
+    return {"title": passages[0]["title"] if passages else "", "source": "穷通宝鉴",
+            "month": month_name, "day_stem": day_stem, "passages": passages,
+            "lines": sorted({p["line"] for p in passages}), "paragraphs": [p["text"] for p in passages]}

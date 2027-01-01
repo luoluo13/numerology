@@ -51,7 +51,6 @@ export function escapeHtml(str) {
 export function cleanText(str) {
   if (!str) return "";
   let out = String(str);
-  out = out.replace(/[（(][^（()）]*[）)]/g, "");
   out = out.replace(/[·•・\/／\\]/g, "，");
   out = out.replace(/[—–―－]/g, "，");
   out = out.replace(/[，、]{2,}/g, "，");

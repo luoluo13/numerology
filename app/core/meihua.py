@@ -30,9 +30,9 @@ HEXAGRAM_NAMES = {
 
 HEXAGRAM_TEXT = {
     "乾为天": ("元亨利贞。", "刚健进取，龙德在田。"),
-    "坤为地": ("元亨，利牝马之贞。君子有攸往，先迷后得主。安贞吉。", "柔顺承载，厚德载物。"),
+    "坤为地": ("元亨，利牝马之贞。君子有攸往，先迷后得主。利西南得朋，东北丧朋。安贞吉。", "柔顺承载，厚德载物。"),
     "水雷屯": ("元亨利贞。勿用有攸往，利建侯。", "初生艰难，蓄势待发。"),
-    "山水蒙": ("亨。匪我求童蒙，童蒙求我。初筮告，再三渎。利贞。", "蒙昧待启，求教明师。"),
+    "山水蒙": ("亨。匪我求童蒙，童蒙求我。初筮告，再三渎，渎则不告。利贞。", "蒙昧待启，求教明师。"),
     "水天需": ("有孚，光亨，贞吉。利涉大川。", "待时而动，守信自安。"),
     "天水讼": ("有孚，窒惕，中吉，终凶。利见大人，不利涉大川。", "争端宜和，慎终如始。"),
     "地水师": ("贞，丈人吉，无咎。", "统众有法，以正出师。"),
@@ -69,9 +69,9 @@ HEXAGRAM_TEXT = {
     "火泽睽": ("小事吉。", "乖离求同，小事可成。"),
     "水山蹇": ("利西南，不利东北。利见大人，贞吉。", "前路险阻，反身修德。"),
     "雷水解": ("利西南。无所往，其来复吉。有攸往，夙吉。", "险难消散，宜早行动。"),
-    "山泽损": ("有孚，元吉，无咎，可贞，利有攸往。", "损下益上，舍得以求。"),
+    "山泽损": ("有孚，元吉，无咎，可贞，利有攸往。曷之用？二簋可用享。", "损下益上，舍得以求。"),
     "风雷益": ("利有攸往，利涉大川。", "损上益下，乘势而进。"),
-    "泽天夬": ("扬于王庭，孚号有厉。不利即戎，利有攸往。", "决断去疑，刚而有度。"),
+    "泽天夬": ("扬于王庭，孚号有厉，告自邑。不利即戎，利有攸往。", "决断去疑，刚而有度。"),
     "天风姤": ("女壮，勿用取女。", "不期而遇，慎防阴柔。"),
     "泽地萃": ("亨。王假有庙，利见大人，亨，利贞。用大牲吉，利有攸往。", "荟萃聚合，众志成城。"),
     "地风升": ("元亨，用见大人，勿恤，南征吉。", "积小成高，顺势上升。"),
@@ -90,7 +90,7 @@ HEXAGRAM_TEXT = {
     "风水涣": ("亨。王假有庙，利涉大川，利贞。", "涣散复聚，疏导化险。"),
     "水泽节": ("亨。苦节不可贞。", "节制有度，适可而止。"),
     "风泽中孚": ("豚鱼吉，利涉大川，利贞。", "诚信中孚，感通万物。"),
-    "雷山小过": ("亨，利贞。可小事，不可大事。不宜上，宜下，大吉。", "小事可为，谨守谦下。"),
+    "雷山小过": ("亨，利贞。可小事，不可大事。飞鸟遗之音，不宜上，宜下，大吉。", "小事可为，谨守谦下。"),
     "水火既济": ("亨，小利贞。初吉终乱。", "事已成济，居安思危。"),
     "火水未济": ("亨。小狐汔济，濡其尾，无攸利。", "未竟其功，慎终如始。"),
 }
@@ -129,7 +129,7 @@ def _bits_to_hexagram(bits: str) -> dict[str, Any]:
     upper = BITS_TO_TRIGRAM[upper_bits]
     name = HEXAGRAM_NAMES[upper][lower]
     gua_ci, meaning = HEXAGRAM_TEXT.get(name, ("", ""))
-    level, _ = _judge_level(gua_ci)
+    level, text_score = _judge_level(gua_ci)
     return {
         "name": name,
         "bits": bits,
@@ -138,6 +138,7 @@ def _bits_to_hexagram(bits: str) -> dict[str, Any]:
         "gua_ci": gua_ci,
         "meaning": meaning,
         "level": level,
+        "text_score": text_score,
     }
 
 
@@ -169,7 +170,7 @@ def _relation(ti_el: str, yong_el: str) -> tuple[str, str, int]:
     return "用克体", "用卦克体卦，阻力较显，宜守不宜冒进。", -2
 
 
-def _compute_hexagrams(n1: int, n2: int, moving_sum: int) -> dict[str, Any]:
+def _compute_hexagrams(n1: int, n2: int, moving_sum: int, question: str = "", month_el: str = "") -> dict[str, Any]:
     upper_idx = n1 % 8 or 8
     lower_idx = n2 % 8 or 8
     moving = moving_sum % 6 or 6
@@ -194,14 +195,44 @@ def _compute_hexagrams(n1: int, n2: int, moving_sum: int) -> dict[str, Any]:
         yong_pos = "上卦"
 
     rel_name, rel_text, rel_score = _relation(ti["element"], yong["element"])
-    # 互卦看过程，取互卦中与用卦同侧之卦
-    hu_side = hu["lower"] if moving_in_lower else hu["upper"]
-    hu_rel, hu_text, hu_score = _relation(ti["element"], hu_side["element"])
+    # 两互分看，居用侧为过程主象。并列呈现，避免一卦计作两份权重。
+    mutual = []
+    for side in ("lower", "upper"):
+        part = hu[side]
+        label, _, points = _relation(ti["element"], part["element"])
+        mutual.append({"trigram":part["name"],"relation":label,"score":points})
+    hu_score = sum(x["score"] for x in mutual) / 2
+    hu_rel = mutual[0 if moving_in_lower else 1]["relation"]
+    hu_text = "、".join(f"{pos}互{x['trigram']}{x['relation']}" for pos,x in zip("下上",mutual)) + "。"
     # 变卦看结果，取变卦中动爻所在之卦
     bian_side = bian["lower"] if moving_in_lower else bian["upper"]
     bian_rel, bian_text, bian_score = _relation(ti["element"], bian_side["element"])
 
-    total = rel_score + hu_score + bian_score
+    seasonal = 0
+    season_text = ""
+    if month_el:
+        month_rel = _relation(ti["element"], month_el)[0]
+        seasonal = {"体用比和":1, "用生体":1, "用克体":-1}.get(month_rel,0)
+        season_text = f"月令属{month_el}，体得时" if seasonal>0 else f"月令属{month_el}，体受制" if seasonal<0 else f"月令属{month_el}"
+    total = round(rel_score + hu_score + bian_score + seasonal)
+    judgment = "用、互、变分看。"
+    process = [rel_name] + [x["relation"] for x in mutual]
+    # 剥象只在所问对象有相应阴阳取象时作不利断。
+    heavy_yin = bits.count("1") == 1 and bits[-1] == "1" and hu_bits == "000000"
+    if heavy_yin and any(w in question for w in ("寺", "僧院", "阳居", "純陽", "纯阳")):
+        total = -3
+        judgment = "所问为纯阳之居，本卦群阴剥阳、两互纯阴，体用虽比和，仍有失衡。"
+    elif rel_name == "用克体" and bian_rel == "用生体":
+        total = min(total, 1)
+        judgment = "先受克，变卦转而生体，有伤有救。"
+    elif process.count("用克体") >= 2 and "用生体" not in process + [bian_rel]:
+        total = min(total,-5)
+        judgment = "过程重克，无生体之援。"
+    elif heavy_yin:
+        total = min(total,1)
+        judgment = "两互纯阴，剥象偏重，须合所占对象辨其得失。"
+    if season_text:
+        judgment += season_text + "。"
     if total >= 5:
         fortune = "大吉"
     elif total >= 2:
@@ -222,9 +253,10 @@ def _compute_hexagrams(n1: int, n2: int, moving_sum: int) -> dict[str, Any]:
         "yong": {**yong, "position": yong_pos},
         "relations": {
             "ti_yong": {"name": rel_name, "text": rel_text, "score": rel_score},
-            "hu": {"name": hu_rel, "text": f"互卦{hu['name']}主事情中间过程，{hu_text}", "score": hu_score},
+            "hu": {"name": hu_rel, "sides": mutual, "text": f"互卦{hu['name']}主事情中间过程，{hu_text}", "score": hu_score},
             "bian": {"name": bian_rel, "text": f"变卦{bian['name']}主事情最终趋向，{bian_text}", "score": bian_score},
         },
+        "judgment": judgment,
         "fortune": fortune,
         "fortune_score": total,
         "ti_element": ti["element"],
@@ -278,7 +310,8 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         numbers = {"num1": n1, "num2": n2, "num3": n3}
         time_text = datetime.now().strftime("%Y年%m月%d日 %H时%M分")
 
-    core = _compute_hexagrams(n1, n2, moving_sum)
+    month_el = cal.BRANCH_ELEMENTS[fp["month"]["branch"]] if method == "time" else ""
+    core = _compute_hexagrams(n1, n2, moving_sum, question, month_el)
     ben, hu, bian = core["ben"], core["hu"], core["bian"]
     rel = core["relations"]
     moving = core["moving_line"]
@@ -311,7 +344,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         {
             "title": "综合断语",
             "content": (
-                f"本卦示当下之势，互卦示过程之机，变卦示未来之趋。综合体用互变，此事总体评为{core['fortune']}。"
+                f"本卦示当下之势，互卦示过程之机，变卦示未来之趋。{core['judgment']}综合体用互变，此事总体评为{core['fortune']}。"
                 f"本卦卦意重在{ben['meaning']}"
                 f"{'宜顺势推进，把握当下机缘。' if core['fortune'] in ('大吉', '吉') else '宜稳中求进，先明其理再动其身。' if core['fortune'] == '平' else '近期阻力较显，宜守正待时，避免仓促决断。'}"
                 "梅花易数重在观象取机，体用互变既明，行事自可择机而动。"
@@ -332,6 +365,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         "bian": bian,
         "ti": core["ti"],
         "yong": core["yong"],
+        "judgment": core["judgment"],
         "relations": rel,
         "fortune": core["fortune"],
         "fortune_score": core["fortune_score"],

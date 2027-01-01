@@ -130,8 +130,6 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
         if not full:
             return
         ctx = engine.result_context(full.get("result") or {})
-        if len(ctx) > 1800:
-            ctx = ctx[:1800] + "…"
         focus_readings.append({
             "id": full["id"],
             "seq": full.get("seq") or item.get("seq") or 0,
@@ -205,33 +203,34 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
         "典籍", "古籍", "原文", "书中", "查书", "穷通宝鉴", "滴天髓", "三命通会", "千里命稿", "皇极经世", "六壬大全",
         "奇门遁甲统宗", "遁甲演义", "烟波钓叟歌",
     ))
-    if focus_bazi:
-        tiaohou_title = (focus_bazi.get("tiaohou") or {}).get("title") or ""
-        asks_chart = any(k in content for k in (
-            "命盘", "八字", "调候", "用神", "旺衰", "喜用", "五行", "性格", "运势",
-            "大运", "流年", "事业", "财运", "感情", "婚姻", "健康", "学业",
-        ))
-        if tiaohou_title and (explicit_library or asks_chart) and tiaohou_title not in terms:
-            terms.insert(0, tiaohou_title)
-    if explicit_library and not terms:
+    # 调候可能跨多个原题，直接引用本次选段，避免按首个标题引入他月断语。
+    use_chart = focus_bazi and any(k in content for k in ("调候", "用神", "喜用", "穷通宝鉴"))
+    if explicit_library and not terms and not use_chart:
         terms = ["用神", "五行"]
 
-    hits: list[dict[str, str]] = []
+    hits: list[dict[str, Any]] = []
+    if use_chart and not any(title in content for title in books if title != "穷通宝鉴"):
+        hits.extend({"book": "穷通宝鉴", "title": item["title"], "line": item["line"], "snippet": item["text"]}
+                    for item in focus_bazi["tiaohou"]["passages"])
+        # 已按月令列出正句和特例，不用通用关键词再混入其他命例。
+        if not explicit_library:
+            terms = []
     seen_hits: set[int] = set()
     for term in terms[:6]:
+        if len(hits) >= 5:
+            break
         for hit in library.search(term, book=book, limit=3):
             if hit["id"] in seen_hits:
                 continue
             seen_hits.add(hit["id"])
             hits.append({
                 "book": hit.get("book", ""),
-                "title": sanitize_text(hit.get("title", "")),
-                "snippet": sanitize_text(hit.get("snippet", ""))[:240],
+                "title": hit["title"],
+                "line": hit["line"],
+                "snippet": hit["snippet"],
             })
             if len(hits) >= 5:
                 break
-        if len(hits) >= 5:
-            break
 
     return {
         "profiles": profiles,

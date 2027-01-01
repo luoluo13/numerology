@@ -70,14 +70,7 @@ def jd_to_datetime(jd: float) -> datetime:
     month = e - 1 if e < 14 else e - 13
     year = c - 4716 if month > 2 else c - 4715
     day_int = int(day)
-    frac = (day - day_int) * 24
-    hour = int(frac)
-    minute = int((frac - hour) * 60)
-    second = int(round((((frac - hour) * 60) - minute) * 60))
-    if second >= 60:
-        second = 0
-        minute += 1
-    return datetime(year, month, day_int, hour, minute, second)
+    return datetime(year, month, day_int) + timedelta(seconds=round((day - day_int) * 86400))
 
 
 def delta_t_seconds(year: int) -> float:
@@ -370,6 +363,17 @@ def _new_moon_beijing(k: int) -> datetime:
     return jd_to_datetime(jd_utc) + timedelta(hours=8)
 
 
+def _almanac_time(dt: datetime) -> datetime:
+    """仅编排农历时折算历书采用的子午线。1914–1928 北京地方平时，东经116°25′。"""
+    if 1914 <= dt.year < 1929:
+        return dt - timedelta(minutes=14, seconds=20)
+    return dt
+
+
+def _almanac_moon(k: int) -> datetime:
+    return _almanac_time(_new_moon_beijing(k))
+
+
 def _new_moon_index_near(dt: datetime) -> int:
     jd_utc = julian_day(dt - timedelta(hours=8))
     return math.floor((jd_utc - 2451550.09766) / 29.530588861)
@@ -378,11 +382,11 @@ def _new_moon_index_near(dt: datetime) -> int:
 def _new_moon_before(dt: datetime) -> tuple[int, datetime]:
     k = _new_moon_index_near(dt)
     target = dt.date()
-    while _new_moon_beijing(k).date() > target:
+    while _almanac_moon(k).date() > target:
         k -= 1
-    while _new_moon_beijing(k + 1).date() <= target:
+    while _almanac_moon(k + 1).date() <= target:
         k += 1
-    return k, _new_moon_beijing(k)
+    return k, _almanac_moon(k)
 
 
 @lru_cache(maxsize=64)
@@ -391,7 +395,7 @@ def _major_terms_between(start_year: int, end_year: int) -> tuple[datetime, ...]
     for year in range(start_year, end_year + 1):
         for name, dt in solar_terms_of_year(year):
             if name in MAJOR_TERMS:
-                terms.append(dt)
+                terms.append(_almanac_time(dt))
     terms.sort()
     return tuple(terms)
 
@@ -402,14 +406,14 @@ def lunar_date(dt: datetime) -> dict:
     # 先确定当前日期落在哪一个十一月，即冬至所在月
     ws_dt = get_solar_term(d.year, "冬至")
     ws_year = d.year
-    k11, start11 = _new_moon_before(ws_dt)
+    k11, start11 = _new_moon_before(_almanac_time(ws_dt))
     if d < start11.date():
         ws_year -= 1
         ws_dt = get_solar_term(ws_year, "冬至")
-        k11, start11 = _new_moon_before(ws_dt)
+        k11, start11 = _new_moon_before(_almanac_time(ws_dt))
 
     next_ws = get_solar_term(ws_year + 1, "冬至")
-    k_next11, _ = _new_moon_before(next_ws)
+    k_next11, _ = _new_moon_before(_almanac_time(next_ws))
     major_terms = _major_terms_between(ws_year - 1, ws_year + 2)
 
     prev_num = 11
@@ -419,8 +423,8 @@ def lunar_date(dt: datetime) -> dict:
     # 若只按月内无中气判断，遇中气与合朔同日的年份会误置闰月。
     need_leap = (k_next11 - k11) == 13
     for k in range(k11, k_next11):
-        start = _new_moon_beijing(k)
-        end = _new_moon_beijing(k + 1)
+        start = _almanac_moon(k)
+        end = _almanac_moon(k + 1)
         # 农历以朔日整日为月首，中气与合朔同日时归入新月，故按日期比较
         has_major = any(start.date() <= term.date() < end.date() for term in major_terms)
         is_leap = need_leap and not has_major and not leap_used

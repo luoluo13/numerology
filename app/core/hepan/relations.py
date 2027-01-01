@@ -74,7 +74,7 @@ def _map_pair(x: str, y: str, mapping: dict[tuple[str, str], str]) -> str:
 def _stem_relation(x: str, y: str) -> dict[str, Any]:
     el = _map_pair(x, y, STEM_COMBOS)
     if el:
-        return {"kind": "天干五合", "element": el, "positive": True, "detail": f"{x}与{y}相合，化气属{el}"}
+        return {"kind": "天干五合", "element": el, "positive": True, "detail": f"{x}与{y}相合，合化方向为{el}"}
     if _is_pair(x, y, STEM_CLASHES):
         return {"kind": "天干相冲", "element": "", "positive": False, "detail": f"{x}与{y}相冲"}
     if x == y:
@@ -89,7 +89,7 @@ def _branch_relations(x: str, y: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     el = _map_pair(x, y, BRANCH_LIUHE)
     if el:
-        out.append({"kind": "六合", "element": el, "positive": True, "detail": f"{x}与{y}相合，化气属{el}"})
+        out.append({"kind": "六合", "element": el, "positive": True, "detail": f"{x}与{y}相合，合化方向为{el}"})
     if _is_pair(x, y, BRANCH_CHONG):
         out.append({"kind": "六冲", "element": "", "positive": False, "detail": f"{x}与{y}相冲"})
     if _is_pair(x, y, BRANCH_XING):
@@ -164,6 +164,38 @@ def _day_element_sentence(a: dict[str, Any], b: dict[str, Any]) -> str:
     if bazi.ELEMENT_CONTROLS[a_el] == b_el:
         return f"{a_name}日主{a_el}克{b_name}日主{b_el}，前者对后者多有约束与引导。"
     return f"{b_name}日主{b_el}克{a_name}日主{a_el}，前者对后者多有约束与引导。"
+
+
+def _double(left, right):
+    """逐柱比对《三命通会》740 行，记录双合结构与干扰，不据此认定成化。"""
+    def xun(p):
+        return (bazi.cal.BRANCHES.index(p["branch"]) - bazi.cal.STEMS.index(p["stem"])) % 12
+
+    results = []
+    po = set(zip("子丑寅卯巳未", "酉辰亥午申戌"))
+    for a in left:
+        for b in right:
+            if not (_is_pair(a["stem"], b["stem"], STEM_COMBOS)
+                    and _is_pair(a["branch"], b["branch"], BRANCH_LIUHE)):
+                continue
+            same = xun(a) == xun(b)
+            breaks = []
+            if _is_pair(a["branch"], b["branch"], BRANCH_XING):
+                breaks.append("合中带刑")
+            for side, pillars in (("甲方", left), ("乙方", right)):
+                for other in pillars:
+                    if other is a or other is b:
+                        continue
+                    for target in (a, b):
+                        for tag, pairs in (("冲", BRANCH_CHONG), ("破", po), ("刑", BRANCH_XING)):
+                            if _is_pair(other["branch"], target["branch"], pairs):
+                                breaks.append(side + other["label"] + other["gz"] + tag + target["gz"])
+                        if other["stem"] == target["stem"]:
+                            breaks.append(side + other["label"] + other["gz"] + "争合")
+            results.append(dict(pair=f"甲方{a['label']}{a['gz']}与乙方{b['label']}{b['gz']}",
+                                same_xun=same, xun=["甲" + bazi.cal.BRANCHES[xun(p)] for p in (a, b)],
+                                breaks=breaks, extra_points=0))
+    return results
 
 
 def analyze(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
@@ -380,6 +412,8 @@ def analyze(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
         "score": _clamp(score),
         "summary": day_summary,
         "items": items,
+        "double": _double(a_pillars, b_pillars),
+        "net": net,
         "relation_counts": relation_counts,
         "day_master_relation": {
             "a_sees_b": a_sees_b,

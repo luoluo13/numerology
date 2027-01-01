@@ -5,7 +5,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from ..knowledge import library
-from . import calendar as cal
+from . import calendar as cal, yongshen
+from . import tiaohou as climate
 
 HIDDEN_STEMS = {
     "子": [("癸", 1.0)],
@@ -120,6 +121,12 @@ def nayin_of(gz: str) -> str:
     return ""
 
 
+def _anniversary(dt, years):
+    from calendar import monthrange
+    year = dt.year + years
+    return dt.replace(year=year, day=min(dt.day, monthrange(year, dt.month)[1]))
+
+
 def _parse_dt(value: str) -> datetime:
     value = (value or "").strip().replace("T", " ")
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
@@ -144,88 +151,6 @@ def _element_relation(day_el: str, other_el: str) -> str:
     return ""
 
 
-def _extract_tiaohou_stems(paragraphs: list[str], day_stem: str | None = None) -> list[str]:
-    """从穷通宝鉴条文中提取调候天干。
-
-    先剔除天干后紧跟的五行字，便于匹配 丁火为尊、庚金次之 一类句式；
-    再按句过滤否定语境，避免把 不宜用癸、忌丙、见戊己为病 等误当用神。
-    """
-    raw = "".join(paragraphs)
-    normalized = re.sub(r"([甲乙丙丁戊己庚辛壬癸])[木火土金水]", r"\1", raw)
-    use_words = ("为用", "为君", "为臣", "为尊", "为要", "取用", "先用", "次用", "须用", "宜用", "专用", "端用")
-    clauses: list[str] = []
-    for sentence in re.split(r"[。！？\n]", normalized):
-        sentence = sentence.strip()
-        if not sentence:
-            continue
-        if any(w in sentence for w in ("化木", "化气", "化合", "从化", "化格")):
-            continue
-        if re.search(r"化[甲乙丙丁戊己庚辛壬癸]", sentence):
-            continue
-        if re.search(r"有[甲乙丙丁戊己庚辛壬癸]{1,4}(?:出|透)", sentence) and not any(w in sentence for w in use_words):
-            continue
-        for c in re.split(r"[，；：、]", sentence):
-            c = c.strip()
-            if not c or any(w in c for w in ("制之", "制伏", "制化", "克之")):
-                continue
-            clauses.append(c)
-    neg_words = (
-        "不用", "不宜", "不可专用", "不可用", "切忌", "忌见", "忌", "勿用",
-        "不见", "恐", "防", "为病", "为忌", "力微", "力薄", "困", "晦", "埋", "浊", "伤",
-        "则否", "者否", "刑克", "孤寡", "夭折", "孤贫", "贫", "病",
-    )
-    pos_special = ("不可少", "不可缺", "不可无", "必不可少")
-    bad_outcome = ("愚", "贱", "下格", "平常", "常人", "贫", "孤", "凶", "难", "夭", "僧道", "劳碌", "困苦")
-    implied_re = re.compile(r"不见([甲乙丙丁戊己庚辛壬癸]{1,4})")
-    no_appear_re = re.compile(r"无([甲乙丙丁戊己庚辛壬癸]{1,4})(?:出|透|藏)")
-    patterns = [
-        (r"以([甲乙丙丁戊己庚辛壬癸]{1,4})为[君臣佐使主]", 4),
-        (r"(?:专用|端用|专取|端取)([甲乙丙丁戊己庚辛壬癸]{1,4})", 4),
-        (r"非([甲乙丙丁戊己庚辛壬癸]{1,4})(?:不|莫|难)", 4),
-        (r"无([甲乙丙丁戊己庚辛壬癸]{1,4})(?:不|莫|难)", 4),
-        (r"先([甲乙丙丁戊己庚辛壬癸]{1,4})後", 4),
-        (r"([甲乙丙丁戊己庚辛壬癸]{1,4})为[君臣佐使尊主最先要]", 3),
-        (r"([甲乙丙丁戊己庚辛壬癸]{1,4})(?:又|再)?(?:兼用|并用|为用|为尊|为佐|为先|为要|为妙|为最|次之|再次|酌用|佐之|参酌|疏之|辅之|润之|暖之|引之|滋扶|相扶|必不可少|不可少|不可缺|不可无)", 3),
-        (r"([甲乙丙丁戊己庚辛壬癸]{1,4})(?:两|俱|齐|并|双|高)?透", 2),
-        (r"([甲乙丙丁戊己庚辛壬癸]{1,4})得所", 2),
-        (r"(?:专用|端用|喜用|先用|次用|须用|宜用|当用|可用|取用|先看|次看|先取|次取|喜|须|宜|当|可|得见|得|赖|需|要|用|取|佐|加)([甲乙丙丁戊己庚辛壬癸]{1,4})", 2),
-        (r"([甲乙丙丁戊己庚辛壬癸]{1,4})劈", 2),
-        (r"後([甲乙丙丁戊己庚辛壬癸]{1,4})", 2),
-        (r"([甲乙丙丁戊己庚辛壬癸]{1,4})(?:出干|出|居)", 1),
-    ]
-    scores: dict[str, int] = {}
-    order: dict[str, int] = {}
-    for idx, clause in enumerate(clauses):
-        if "虽取" in clause and idx + 1 < len(clauses) and "不可" in clauses[idx + 1]:
-            continue
-        if "格" in clause and "用神" not in clause:
-            continue
-        implied = implied_re.search(clause)
-        if implied:
-            context = clause + (clauses[idx + 1] if idx + 1 < len(clauses) else "")
-            implied = implied if any(w in context for w in bad_outcome) else None
-        if no_appear_re.search(clause) and not any(w in clause for w in ("不", "莫", "难")):
-            continue
-        if any(w in clause for w in neg_words) and not any(s in clause for s in pos_special) and not implied:
-            continue
-        for pattern, weight in patterns:
-            for match in re.finditer(pattern, clause):
-                for stem in match.group(1):
-                    if stem not in cal.STEMS:
-                        continue
-                    if day_stem and stem == day_stem and not any(w in clause for w in ("比肩", "帮身", "助身", "比劫")):
-                        continue
-                    scores[stem] = max(scores.get(stem, 0), weight)
-                    order.setdefault(stem, idx)
-        if implied:
-            for stem in implied.group(1):
-                if stem in cal.STEMS and stem != day_stem:
-                    scores[stem] = max(scores.get(stem, 0), 4)
-                    order.setdefault(stem, idx)
-    found = sorted(scores, key=lambda s: (-scores[s], order[s]))
-    return found[:3]
-
-
 TRIAD_GROUPS = [
     ({"申", "子", "辰"}, "水"),
     ({"亥", "卯", "未"}, "木"),
@@ -238,26 +163,63 @@ SIX_HARMONY = [
 ]
 
 
-def _combo_bonus(branches: list[str], support_els: list[str]) -> tuple[int, list[str]]:
-    """识别与日主同气或生助日主的三合半合与六合，作为旺衰加权依据。"""
-    points = 0
-    notes: list[str] = []
-    branch_set = set(branches)
-    wang_branches = {"子", "午", "卯", "酉"}
+def _combo_bonus(branches: list[str], support_els: list[str], day_stem=None) -> tuple[int, list[str]]:
+    """《千里命稿》支合之区别、冲合刑害并见。分值沿用项目的旺衰量表。"""
+    points, notes = 0, []
+    present = set(branches)
+    used = set()
+    clashes = set()
+    for i, (a, b) in enumerate(zip(branches, branches[1:])):
+        if (cal.BRANCHES.index(a) - cal.BRANCHES.index(b)) % 12 == 6:
+            clashes.update((i, i + 1))
+    void = set()
+    if day_stem is not None:
+        first = cal.BRANCHES.index(branches[2]) - cal.STEMS.index(day_stem)
+        void = {cal.BRANCHES[(first - j) % 12] for j in (1, 2)}
+
+    for group, el in zip(("寅卯辰", "巳午未", "申酉戌", "亥子丑"), "木火金水"):
+        if set(group) <= present:
+            return (7 if el in support_els else 0), [f"{group}方合{el}，方合优先"]
     for group, el in TRIAD_GROUPS:
-        present = group & branch_set
+        found = group & present
+        kings = found & set("子午卯酉")
+        if len(found) < 2 or not kings:
+            continue
+        king = next(iter(kings))
+        slots = [i for i, b in enumerate(branches) if b in found]
+        full = len(found) == 3
+        if not full:
+            slots = [i for i in slots if any(abs(i-j) == 1 and branches[i] != branches[j] for j in slots)]
+            if not slots:
+                continue
+        if all(i in clashes for i in slots if branches[i] == king):
+            notes.append(f"旺支{king}紧贴逢冲，合局不加分")
+            continue
+        used.update(slots)
+        if el in support_els:
+            points += 7 if full else 5
+            notes.append("".join(branches[i] for i in slots) + ("三合" if full else "半合") + el + "局")
+    for a, b, el in SIX_HARMONY:
         if el not in support_els:
             continue
-        if len(present) == 3:
-            points += 7
-            notes.append("地支" + "、".join(sorted(present)) + f"三合{el}局")
-        elif len(present) == 2 and present & wang_branches:
-            points += 5
-            notes.append("地支" + "、".join(sorted(present)) + f"半合{el}局")
-    for a, b, el in SIX_HARMONY:
-        if a in branch_set and b in branch_set and el in support_els:
-            points += 3
-            notes.append(f"地支{a}{b}六合化{el}")
+        for i, pair in enumerate(zip(branches, branches[1:])):
+            if set(pair) != {a, b} or used.intersection({i, i+1}):
+                continue
+            factors = []
+            if branches.count(a) != branches.count(b):
+                factors.append("争合")
+            if void.intersection(pair):
+                factors.append("旬空")
+            if clashes.intersection({i, i+1}):
+                # 原文举丑土有力之例，以同支再现且未逢冲作强助。
+                if not any(j not in (i, i+1) and j not in clashes and other in pair for j, other in enumerate(branches)):
+                    notes.append(f"{a}{b}紧贴逢冲，六合不加分")
+                    continue
+                factors.append("遇冲另有同支相助")
+            used.update((i, i+1))
+            points += max(1, 3 - len(factors))
+            notes.append(f"{a}{b}六合向{el}" + ("，" + "、".join(factors) + "减力" if factors else ""))
+            break
     return points, notes
 
 
@@ -357,8 +319,8 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         bonus += pts
         strength_basis.append({"label": "得势", "points": pts, "note": "天干" + "、".join(helper_stems) + "帮扶日主"})
 
-    combo_points, combo_notes = _combo_bonus(branches, support_els)
-    if combo_points:
+    combo_points, combo_notes = _combo_bonus(branches, support_els, day_stem)
+    if combo_notes:
         bonus += combo_points
         strength_basis.append({"label": "合局", "points": combo_points, "note": "；".join(combo_notes)})
 
@@ -374,7 +336,8 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
 
     # 穷通宝鉴调候，作为取用第一依据
     tiaohou = library.qiongtong_lookup(day_stem, fp["month"]["name"])
-    tiaohou_stems = _extract_tiaohou_stems(tiaohou["paragraphs"], day_stem)
+    tiaohou_stems, roles = climate.select(tiaohou, dt, "".join(cal.STEMS[fp[k]["stem"]] for k in ("year", "month", "hour")), branches)
+    tiaohou["roles"] = roles
     tiaohou_elements: list[str] = []
     for s in tiaohou_stems:
         el = cal.STEM_ELEMENTS[cal.STEMS.index(s)]
@@ -396,14 +359,11 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         fuyi_avoid = drain_els
         fuyi_reason = "日主中和，宜顺其气势而调其寒暖燥湿。"
 
-    primary_elements = tiaohou_elements if tiaohou_elements else list(fuyi_elements)
-    secondary_elements = [el for el in fuyi_elements if el not in primary_elements]
+    primary_elements, secondary_elements, avoid_elements, use_reason, references = yongshen.resolve(
+        fp, scores, support_els, fuyi_elements, tiaohou_elements, HIDDEN_STEMS)
     favorable_elements = primary_elements + secondary_elements
-    avoid_elements = [el for el in fuyi_avoid if el not in primary_elements]
-    caution = ""
-    overlap = [el for el in tiaohou_elements if el in fuyi_avoid]
-    if overlap:
-        caution = f"{'、'.join(overlap)}为调候所需，扶抑上却不宜过旺，取用时宜少量适度，不可一味偏补。"
+    overlap = [el for el in tiaohou_elements if el not in primary_elements]
+    caution = ("、".join(overlap) + "列入调候，未列全局主用。") if overlap else ""
 
     # 四柱明细
     pillars_list = []
@@ -464,23 +424,17 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         diff_days = (dt - prev_jie[1]).total_seconds() / 86400
         boundary_name = prev_jie[0]
     diff_days = max(diff_days, 0.0)
-    total_months = diff_days * 4.0
-    start_years = int(total_months // 12)
-    start_months = int(total_months % 12)
-    start_days = int(round((total_months % 1) * 30))
-    if start_days >= 30:
-        start_days = 0
-        start_months += 1
-    if start_months >= 12:
-        start_months = 0
-        start_years += 1
-    start_age = start_years + (start_months / 12.0)
     month_gz_idx = None
     for i in range(60):
         if i % 10 == fp["month"]["stem"] and i % 12 == fp["month"]["branch"]:
             month_gz_idx = i
             break
-    start_dt = dt + timedelta(days=diff_days * 120)
+    # 《千里命稿》每足三日折一年，余数一日折百二十天，一时辰折十天。
+    whole, rem = divmod(diff_days, 3)
+    start_dt = _anniversary(dt, int(whole)) + timedelta(seconds=round(rem*120*86400))
+    start_age = whole + rem/3
+    start_years = int(whole)
+    start_months, start_days = divmod(int(rem*120), 30)
     cycles = []
     step = 1 if forward else -1
     for i in range(1, 11):
@@ -489,7 +443,9 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         branch = cal.BRANCHES[idx % 12]
         god = ten_god(day_stem, stem)
         cyc_start_age = round(start_age + (i - 1) * 10, 1)
-        cyc_start_year = start_dt.year + (i - 1) * 10
+        begin = _anniversary(start_dt, (i-1)*10)
+        end = _anniversary(start_dt, i*10)
+        cyc_start_year = begin.year
         cycles.append({
             "index": i,
             "gz": stem + branch,
@@ -502,17 +458,24 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
             "start_age": cyc_start_age,
             "end_age": round(cyc_start_age + 10, 1),
             "start_year": cyc_start_year,
+            "start_at": begin.isoformat(" "),
+            "end_at": end.isoformat(" "),
             "end_year": cyc_start_year + 9,
-            "favorable": cal.STEM_ELEMENTS[idx % 10] in favorable_elements,
+            "stem_support": cal.STEM_ELEMENTS[idx % 10] in favorable_elements,
+            "branch_support": cal.BRANCH_ELEMENTS[idx % 12] in favorable_elements,
+            "favorable": (cal.BRANCH_ELEMENTS[idx % 12] in primary_elements or
+                          (cal.STEM_ELEMENTS[idx % 10] in favorable_elements and
+                           cal.BRANCH_ELEMENTS[idx % 12] not in avoid_elements)),
+
         })
 
-    now = datetime.now()
+    now = _parse_dt(payload["as_of"]) if payload.get("as_of") else datetime.now()
     now_pillars = cal.get_four_pillars(now)
     current_year_gz = now_pillars["year"]["gz"]
     current_solar_year = now_pillars["solar_year"]
     current_cycle = None
     for c in cycles:
-        if c["start_year"] <= current_solar_year <= c["end_year"]:
+        if datetime.fromisoformat(c["start_at"]) <= now < datetime.fromisoformat(c["end_at"]):
             current_cycle = c
             break
 
@@ -522,9 +485,8 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     top_gods = [g for g, _ in sorted_gods[:3]]
 
     # 文案生成
-    tiaohou_text = "\n".join(tiaohou["paragraphs"][:2])
-    tiaohou_clean = re.sub(r"\s+", "", tiaohou_text)
-    qiongtong_display = tiaohou_clean[:420]
+    qiongtong_display = "\n".join(
+        f"《穷通宝鉴》{p['title']}第{p['line']}行 {p['text']}" for p in tiaohou["passages"])
 
     primary_names = "、".join(primary_elements)
     fuyi_names = "、".join(fuyi_elements)
@@ -538,7 +500,8 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
 
     summary = (
         f"日主{day_stem}{day_el} 生于{fp['month']['name']} 判为{strength_level} "
-        + (f"调候取{tiaohou_names}" if tiaohou_stems else f"喜{primary_names}")
+        + f"全局主用{primary_names}"
+        + (f" 调候取{tiaohou_names}" if tiaohou_stems else "")
     )
 
     sections = [
@@ -560,16 +523,26 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
                 f"日主{day_el}基础生扶力量约占{raw_score}分，克泄耗约占{100 - raw_score}分。"
                 f"再计入得令、通根、得势与合局，旺衰指数为{strength_score}分，判为{strength_level}。"
                 f"旺衰依据：{basis_text}。"
-                + (f"《穷通宝鉴》{tiaohou['title']}条以{tiaohou_names}为调候用神，五行属{'、'.join(tiaohou_elements)}，故取用先以调候为主。" if tiaohou_stems else "")
+                + (f"综合{tiaohou['month']}{day_stem}日所引各段，以{tiaohou_names}为调候用神，五行属{'、'.join(tiaohou_elements)}。" if tiaohou_stems else "")
                 + f"{fuyi_reason}扶抑参考取{fuyi_names}，相对宜避{'、'.join(fuyi_avoid)}。"
-                + (caution if caution else "")
+                + f"全局主用{primary_names}，依据为{use_reason}。"
+                + (f"次用{'、'.join(secondary_elements)}。" if secondary_elements else "")
+                + (f"全局宜避{avoid_names}。" if avoid_names else "") + caution
             ),
         },
     ]
+    for ref in references:
+        sections.append({"title": "同柱评语", "source": ref["source"], "verbatim": True,
+                         "content": f"《{ref['source']}》第{ref['line']}行 {ref['text']}"})
+    if tiaohou_display := "。".join(
+        f"{r['stem']}为{r['role']}，{r['condition']}，据第{r['line']}行" for r in roles
+    ):
+        sections.append({"title": "调候取舍", "content": tiaohou_display + "。"})
     if qiongtong_display:
         sections.append({
             "title": "调候用神",
-            "content": f"《穷通宝鉴》{tiaohou['title']}条云：{qiongtong_display}",
+            "content": qiongtong_display,
+            "verbatim": True,
             "source": "穷通宝鉴",
         })
     sections.append({
@@ -591,13 +564,13 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     )
     luck_text = (
         f"命局{'阳' if year_yang else '阴'}年{'男' if is_male else '女'}命，大运{'顺行' if forward else '逆行'}，"
-        f"以{boundary_name}为界推算，出生后约{start_years}年{start_months}个月起运，约于{start_dt.strftime('%Y年%m月')}交入首步大运。"
+        f"以{boundary_name}为界推算，出生后约{start_years}年{start_months}个月起运，于{start_dt.strftime('%Y年%m月%d日 %H:%M:%S')}交入首步大运。"
         f"前五步大运为：{first_cycles}。"
     )
     if current_cycle:
         luck_text += (
             f"当前流年为{current_year_gz}年，正行{current_cycle['gz']}大运，大运天干主{current_cycle['ten_god']}，"
-            f"五行属{current_cycle['stem_element']}，{'与取用相合，宜顺势进取' if current_cycle['favorable'] else '与取用相违，宜稳中求进'}。"
+            f"干支五行属{current_cycle['stem_element']}、{current_cycle['branch_element']}，{'与取用相合，宜顺势进取' if current_cycle['favorable'] else '与取用相违，宜稳中求进'}。"
         )
     sections.append({"title": "大运走势", "content": luck_text})
 
@@ -651,14 +624,16 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
             "secondary": secondary_elements,
             "fuyi_elements": fuyi_elements,
             "avoid": avoid_elements,
-            "reason": fuyi_reason,
+            "reason": use_reason,
+            "fuyi_reason": fuyi_reason,
+            "case_references": references,
             "caution": caution,
             "tiaohou_stems": tiaohou_stems,
             "tiaohou_elements": tiaohou_elements,
         },
         "tiaohou": {
-            "title": tiaohou["title"],
-            "paragraphs": tiaohou["paragraphs"][:3],
+            **tiaohou,
+
             "source": "穷通宝鉴",
         },
         "ten_gods": {
@@ -674,7 +649,8 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
             "start_days": start_days,
             "start_age": round(start_age, 1),
             "start_text": f"出生后约{start_years}年{start_months}个月起运",
-            "start_date": start_dt.strftime("%Y年%m月"),
+            "start_date": start_dt.strftime("%Y年%m月%d日 %H:%M:%S"),
+            "start_at": start_dt.isoformat(" "),
             "cycles": cycles,
             "current_cycle": current_cycle,
         },

@@ -66,7 +66,7 @@ def _star(name: str, kind: str, branch: int, brightness: dict[str, str] | None =
 
 
 def build_chart(name: str, gender: str, birth_dt: datetime, current_year: int | None = None) -> dict[str, Any]:
-    # 晚子时（23:00 后）换日，依《全书》以子时属次日之例
+    # 晚子时（23:00 后）换日，沿用项目的整子时界线
     chart_dt = birth_dt + timedelta(days=1) if birth_dt.hour >= 23 else birth_dt
     hour_idx = hour_index_of(birth_dt)
     lunar = cal.lunar_date(chart_dt)
@@ -241,7 +241,7 @@ def build_chart(name: str, gender: str, birth_dt: datetime, current_year: int | 
     boshi_start = lu_branch
     jiangqian_start = C.JIANGQIAN_START[ly_branch]
     for i in range(12):
-        cs_branch = (changsheng_start + i) % 12 if shun else (changsheng_start - i) % 12
+        cs_branch = (changsheng_start + i) % 12 if gender_is_male else (changsheng_start - i) % 12
         bs_branch = (boshi_start + i) % 12 if shun else (boshi_start - i) % 12
         sq_branch = (ly_branch + i) % 12
         jq_branch = (jiangqian_start + i) % 12
@@ -316,6 +316,17 @@ def build_chart(name: str, gender: str, birth_dt: datetime, current_year: int | 
     current_age = year_now - lunar["year"] + 1
     current_daxian = next((d for d in da_xian if d["start_age"] <= current_age <= d["end_age"]), None)
 
+    # 《全书》卷二安小限、安童限。虚岁一岁从起支本位数起。
+    minor = None
+    child = None
+    if current_age >= 1:
+        first = (10, 7, 4, 1)[ly_branch % 4]
+        branch = (first + (current_age - 1) * (1 if gender_is_male else -1)) % 12
+        minor = {"branch_idx": branch, "branch": C.BRANCHES[branch],
+                 "palace": palace_by_branch[branch]["name"]}
+        if current_age < ju:
+            child = ("命宫", "财帛宫", "疾厄宫", "夫妻宫", "福德宫", "官禄宫")[current_age - 1]
+
     palaces = [palace_by_branch[(ming_branch - k) % 12] for k in range(12)]
     return {
         "name": name or "命主",
@@ -358,7 +369,11 @@ def build_chart(name: str, gender: str, birth_dt: datetime, current_year: int | 
         "da_xian": da_xian,
         "current_age": current_age,
         "current_daxian": current_daxian,
+        "child_limit": child,
+        "current_xiaoxian": minor,
         "liunian": {
+            "stars": {s: C.BRANCHES[(ln_branch + off) % 12] for s, off in
+                      (("天德", 9), ("月德", 0), ("丧门", 2), ("吊客", -2))},
             "year": year_now,
             "gz": ln_gz,
             "ming_palace": ln_palace["name"],

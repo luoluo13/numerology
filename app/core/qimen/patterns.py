@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from . import constants as C
+from ..topics import match_topic
 from .keying_data import SAN_QI_GONG, SHI_GAN
 
 KEYING_JI = {
@@ -28,8 +29,6 @@ KEYING_XIONG = {
 
 # 单宫核心格局：天盘干、地盘干 -> 名称、吉凶、级别、断语
 SHIGAN_GEJU: dict[tuple[str, str], tuple[str, str, str, str]] = {
-    ("戊", "丙"): ("青龙返首", "吉", "great", "甲值符加地盘丙奇，动作大吉，谋为顺遂。"),
-    ("丙", "戊"): ("飞鸟跌穴", "吉", "great", "丙奇加地盘甲值符，不劳而获，百事俱吉。"),
     ("乙", "辛"): ("青龙逃走", "凶", "bad", "乙奇加地盘辛金，金克木，主失财破败、走失逃亡。"),
     ("辛", "乙"): ("白虎猖狂", "凶", "bad", "辛金加地盘乙奇，金克木，主口舌争竞、婚姻不利。"),
     ("癸", "丁"): ("螣蛇妖矫", "凶", "bad", "癸水加地盘丁火，水火相激，主文书官司、忧惶多阻。"),
@@ -80,13 +79,23 @@ def _is_ji_keying(name: str, text: str) -> str:
     return "中"
 
 
+def _breaks(stem, gong, gate):
+    reasons = []
+    if gate and C.ELEMENT_CONTROLS[C.GATE_ELEMENT[gate]] == C.PALACES[gong]["element"]:
+        reasons.append("门迫")
+    if gong in (C.QI_MU_PALACE.get(stem), C.SHI_GAN_MU_PALACE.get(stem)):
+        reasons.append("入墓")
+    if gong == C.YI_XING_PALACE.get(stem):
+        reasons.append("击刑")
+    return reasons
+
+
 def _star_score(star_luck: str, state: str) -> int:
-    if star_luck == "上吉":
-        return 1 if state in ("囚", "废") else 2
-    if star_luck == "小吉":
-        return 2 if state in ("旺", "相") else 1
+    # 演义旺相轻重，分数是本项目宫分刻度。
+    if star_luck in ("上吉", "小吉"):
+        return 2 if state in ("旺", "相") else 0
     if star_luck == "大凶":
-        return -1 if state in ("休", "囚", "废") else -2
+        return -1 if state in ("旺", "相") else -2
     if star_luck == "小凶":
         return 0 if state in ("旺", "相") else -1
     return 0
@@ -142,6 +151,17 @@ def _add_pattern(patterns: list[dict[str, Any]], palace_patterns: dict[int, list
         palace_patterns[gong].append(name)
 
 
+def _leader_pair(tg, dg, leader):
+    if (tg, dg) not in ((leader, "丙"), ("丙", leader)):
+        return None
+    if leader == "庚":
+        return ("飞悖" if tg == leader else "符悖", "凶", "bad",
+                "庚为值符与丙相遇，按格勃论，行兵宜守。")
+    if tg == leader:
+        return ("青龙返首", "吉", "great", f"旬首{leader}临丙，遇吉门更利行动。")
+    return ("飞鸟跌穴", "吉", "great", f"丙临本旬甲所遁之{leader}，结合宫门看进取之利。")
+
+
 def analyze(chart: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     context = context or {}
     fp = chart["pillars"]
@@ -187,12 +207,21 @@ def analyze(chart: dict[str, Any], context: dict[str, Any] | None = None) -> dic
         flags: list[str] = []
 
         for tg in tian_gans:
+            origin = "中宫寄干" if tg == chart["di_gan"][5] else "本干"
+            reasons = _breaks(tg, gong, gate)
+            broken = tg == "戊" and di_gan == "丙" and bool(reasons)
             item = SHI_GAN.get((tg, di_gan))
             if item:
                 name, text = item
                 if not name:
                     name = f"{tg}加{di_gan}"
                 kind = _is_ji_keying(name, text)
+                if broken:
+                    name, kind = "青龙返首逢阻", "凶"
+                elif tg == "戊" and di_gan in ("乙", "癸") and p["gate_luck"] == "凶":
+                    kind = "凶"
+                elif tg == "戊" and di_gan == "丁" and set(reasons) & {"入墓", "门迫"}:
+                    kind = "凶"
                 if name not in seen_names:
                     seen_names.add(name)
                     keying_list.append({
@@ -200,12 +229,24 @@ def analyze(chart: dict[str, Any], context: dict[str, Any] | None = None) -> dic
                         "kind": kind,
                         "tian_gan": tg,
                         "di_gan": di_gan,
-                        "text": _short(text, 88),
+                        "text": text,
+                        "origin": origin,
+                        "conditions": reasons,
                     })
-            geju = SHIGAN_GEJU.get((tg, di_gan))
+            leader_pair = _leader_pair(tg, di_gan, xun_yi)
+            geju = leader_pair or SHIGAN_GEJU.get((tg, di_gan))
+            if broken and not geju:
+                geju = ("青龙返首逢阻", "凶", "bad", "")
             if geju:
                 name, kind, level, text = geju
-                _add_pattern(patterns, palace_patterns, name, kind, level, gong, GLOBAL_SOURCES["geju"], text)
+                source = GLOBAL_SOURCES["geju"]
+                if leader_pair:
+                    source = "《奇门遁甲统宗》33、102–103、1014行，《遁甲演义》154、158行"
+                if broken or (leader_pair and kind == "吉" and reasons):
+                    name, kind, level = name.removesuffix("逢阻") + "逢阻", "凶", "bad"
+                    text = f"{origin}{tg}加{di_gan}，遇{'、'.join(reasons)}，吉事成凶。"
+                _add_pattern(patterns, palace_patterns, name, kind, level, gong,
+                             "《奇门遁甲秘笈》卷二" if broken else source, text)
 
             # 伏干、飞干、岁格、月格、日格、时格、伏宫、飞宫、符悖、飞悖
             if tg == "庚":
@@ -233,13 +274,7 @@ def analyze(chart: dict[str, Any], context: dict[str, Any] | None = None) -> dic
                     _add_pattern(patterns, palace_patterns, "飞干格", "凶", "bad", gong,
                                  GLOBAL_SOURCES["ge"], "日干加庚，争竞不利，主客两伤。")
 
-            if di_gan == xun_yi and tg == "丙":
-                _add_pattern(patterns, palace_patterns, "符悖", "凶", "caution", gong,
-                             GLOBAL_SOURCES["ge"], "丙加地盘值符，主纲纪紊乱，谋为反复。")
-            if tg == xun_yi and di_gan == "丙":
-                _add_pattern(patterns, palace_patterns, "飞悖", "凶", "caution", gong,
-                             GLOBAL_SOURCES["ge"], "值符加丙，主事多悖乱，宜静守。")
-            if tg == "丙" and di_gan == hour_eff:
+            if tg == "丙" and di_gan == hour_eff and not leader_pair:
                 _add_pattern(patterns, palace_patterns, "丙加时干悖格", "凶", "caution", gong,
                              GLOBAL_SOURCES["yan"], "丙加时干，主纲纪紊乱，举事多阻。")
 
@@ -267,15 +302,15 @@ def analyze(chart: dict[str, Any], context: dict[str, Any] | None = None) -> dic
                              GLOBAL_SOURCES["ge"], f"{tg}奇临旬首仪，得使有力，谋为多利。")
             # 三奇到宫
             qi_gong = SAN_QI_GONG.get((tg, C.PALACES[gong]["trigram"]))
-            if qi_gong and qi_gong[0]:
+            if qi_gong:
                 qi_brief = re.split(r"[。；]", qi_gong[1], maxsplit=1)[0][:24]
                 kind = "吉" if "吉" in qi_brief else ("凶" if "凶" in qi_brief else "中")
                 keying_list.append({
-                    "name": qi_gong[0],
+                    "name": qi_gong[0] or f"{tg}奇到宫",
                     "kind": kind,
                     "tian_gan": tg,
                     "di_gan": di_gan,
-                    "text": f"{tg}奇到{C.PALACES[gong]['trigram']}，{qi_brief}",
+                    "text": f"{tg}奇到{C.PALACES[gong]['trigram']}，{qi_gong[1]}",
                 })
 
         # 门迫、门制
@@ -294,7 +329,7 @@ def analyze(chart: dict[str, Any], context: dict[str, Any] | None = None) -> dic
         # 三奇吉门、三诈、三遁、神鬼风云龙虎遁
         has_qi = any(tg in ("乙", "丙", "丁") for tg in tian_gans)
         qi_set = {tg for tg in tian_gans if tg in ("乙", "丙", "丁")}
-        if gate in ("开门", "休门", "生门") and has_qi:
+        if gate in ("开门", "休门", "生门") and has_qi and "门迫" not in flags:
             _add_pattern(patterns, palace_patterns, "三奇吉门", "吉", "good", gong,
                          GLOBAL_SOURCES["ge"], "吉门合三奇，万事称心，谋为多遂。")
         if gate == "生门" and "丙" in qi_set and di_gan == "丁":
@@ -540,15 +575,9 @@ def analyze(chart: dict[str, Any], context: dict[str, Any] | None = None) -> dic
                 topic = rule
                 break
         if topic is None:
-            for keywords, rule in C.YONGSHEN_TOPICS:
-                if any(k in explicit for k in keywords):
-                    topic = rule
-                    break
+            topic = match_topic(explicit, C.YONGSHEN_TOPICS)
     if topic is None:
-        for keywords, rule in C.YONGSHEN_TOPICS:
-            if any(k in question for k in keywords):
-                topic = rule
-                break
+        topic = match_topic(question, C.YONGSHEN_TOPICS)
     yongshen_palaces: list[dict[str, Any]] = []
     if topic:
         for p in chart["palaces"]:

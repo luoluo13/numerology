@@ -114,7 +114,18 @@ def _assign_lines(bits: str, palace_el: str, day_stem: str) -> list[dict[str, An
 
 def _pick_yongshen(question: str, gender: str, lines: list[dict[str, Any]]) -> dict[str, Any]:
     q = question or ""
-    if any(k in q for k in ("财", "钱", "生意", "投资", "买卖", "收入", "奖金", "收益")):
+    kin = next((name for name, words in (
+        ("父母", ("父母","父亲","母亲","爸爸","妈妈","祖父","祖母","家父","家母")),
+        ("兄弟", ("兄弟","姐妹","弟弟","哥哥","姐姐","妹妹")),
+        ("子孙", ("子女","孩子","儿子","女儿","小孩","子孙")),
+        ("妻财", ("老婆","妻子","太太")), ("官鬼", ("丈夫","老公")))
+        if any(word in q for word in words)), None)
+    from .topics import is_litigation
+    if is_litigation(q):
+        target, reason = "官鬼", "问词讼官非，以官鬼为用并看世应。"
+    elif kin:
+        target, reason = kin, f"所问对象对应{kin}，按亲属关系取用。"
+    elif any(k in q for k in ("财", "钱", "生意", "投资", "买卖", "收入", "奖金", "收益")):
         target, reason = "妻财", "所问涉及财物与收益，取妻财为用神。"
     elif any(k in q for k in ("事业", "工作", "升职", "官运", "求职", "诉讼", "职位")):
         target, reason = "官鬼", "所问涉及事业职位与功名，取官鬼为用神。"
@@ -147,6 +158,54 @@ def _month_state(month_el: str, target_el: str) -> tuple[str, int]:
     if ELEMENT_CTRL[target_el] == month_el:
         return "囚", -1
     return "死", -2
+
+
+def _support(source, target):
+    if source == target or ELEMENT_GEN[source] == target:
+        return 1
+    return -1 if ELEMENT_CTRL[source] == target else 0
+
+
+def _calendar(line, month, fp):
+    idx = cal.BRANCHES.index(line["branch"])
+    day, stem = fp["day"]["branch"], fp["day"]["stem"]
+    flags = []
+    _, power = _month_state(cal.BRANCH_ELEMENTS[cal.BRANCHES.index(month)], line["element"])
+    broken = (idx - cal.BRANCHES.index(month)) % 12 == 6
+    empty = (idx-day+stem) % 12 in (10,11)
+    effect = _support(cal.BRANCH_ELEMENTS[day], line["element"])
+    if broken:
+        flags.append("月破")
+    if empty:
+        flags.append("旬空")
+    if idx == day:
+        flags.append("值日")
+    if (idx+day) % 12 == 1:
+        flags.append("日合")
+        effect = 0 if line["moving"] else 1
+    clash = (idx-day) % 12 == 6
+    if clash:
+        if line["moving"]:
+            flags.append("日冲动爻")
+        elif power > 0 and not broken:
+            flags.append("暗动")
+        else:
+            flags.append("日破")
+            effect = -1
+    if effect and not flags:
+        flags.append("日扶" if effect>0 else "日克")
+    void = empty and not (clash and power>0) and not line["moving"]
+    broken = broken and idx != day and "日合" not in flags
+    return dict(day_score=min(effect, 2-power)-int(broken)-int(void), calendar_notes=flags,
+                active="暗动" in flags, empty=void, broken=broken)
+
+
+def _priority(line, month, day):
+    branch, el = line["branch"], line["element"]
+    return (line["moving"], line.get("active", False),
+            not line.get("broken",False), not line.get("empty",False),
+            branch == day or branch == month, _month_state(cal.BRANCH_ELEMENTS[cal.BRANCHES.index(month)],el)[1]
+            + _support(cal.BRANCH_ELEMENTS[cal.BRANCHES.index(day)], el), line["is_shi"])
 
 
 def calculate(payload: dict[str, Any]) -> dict[str, Any]:
@@ -223,6 +282,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         day_dt = datetime.now()
     fp = cal.get_four_pillars(day_dt)
     day_stem = cal.STEMS[fp["day"]["stem"]]
+    day_branch = cal.BRANCHES[fp["day"]["branch"]]
     month_branch = cal.BRANCHES[fp["month"]["branch"]]
     month_el = cal.BRANCH_ELEMENTS[fp["month"]["branch"]]
 
@@ -234,6 +294,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     for ln, kind, mv in zip(lines, line_kinds, [i + 1 in moving for i in range(6)]):
         ln["moving"] = mv
         ln["kind"] = kind
+        ln.update(_calendar(ln, month_branch, fp))
         ln["is_shi"] = ln["position"] == palace_info["shi"]
         ln["is_ying"] = ln["position"] == palace_info["ying"]
 
@@ -274,7 +335,9 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     shi_line = next((ln for ln in lines if ln["is_shi"]), lines[0])
     ying_line = next((ln for ln in lines if ln["is_ying"]), lines[3])
     if yong_lines:
-        yong_line = yong_lines[0]
+        yong_line = max(yong_lines, key=lambda line: _priority(line, month_branch, day_branch))
+        if len(yong_lines)>1:
+            yong["reason"] += f"用神两现，先动静再察日月旺衰、世位，取第{yong_line['position']}爻。"
         yong_el = yong_line["element"]
     elif fushen:
         yong_line = {
@@ -290,36 +353,56 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         yong_el = shi_line["element"]
     state, state_score = _month_state(month_el, yong_el)
 
-    score = state_score
+    if fushen:
+        yong_line["moving"] = False
+        yong_line.update(_calendar(yong_line,month_branch,fp))
+    score = state_score + yong_line["day_score"]
+    yong["calendar_notes"] = yong_line["calendar_notes"]
+    yong["day_score"] = yong_line["day_score"]
     notes: list[str] = []
-    if target != "世爻" and any(ln["is_shi"] for ln in yong_lines):
+    if target != "世爻" and yong_line.get("is_shi"):
         score += 2
         notes.append("用神持世，事与己身关系紧密，主动权多在自己。")
-    if any(ln["is_ying"] for ln in yong_lines):
+    if yong_line.get("is_ying"):
         notes.append("用神临应，事多系于对方或外部环境。")
     if fushen:
-        score -= 1
+        fly = lines[fushen["under_position"]-1]
+        fel = fly["element"]
+        relation = ("飞生伏" if ELEMENT_GEN[fel] == yong_el else "飞克伏" if ELEMENT_CTRL[fel] == yong_el
+                    else "伏生飞" if ELEMENT_GEN[yong_el] == fel else "伏克飞" if ELEMENT_CTRL[yong_el] == fel else "比和")
+        day_help = _support(cal.BRANCH_ELEMENTS[fp["day"]["branch"]], yong_el)
+        weak_fly = fly.get("empty") or fly.get("broken")
+        delta = (1 if weak_fly else {"飞生伏":1,"飞克伏":-1,"伏生飞":-1}.get(relation,0))
+        if day_help > 0 and state_score > 0:
+            delta = max(0,delta)
+        fushen.update(relation=relation, day_help=day_help, fly=fly["branch"], score=delta)
+        score += delta
+        fushen["text"] += f"{relation}，月令{state}，日辰{day_help:+d}，飞伏作用{delta:+d}。"
         notes.append(fushen["text"])
 
     for ln in lines:
-        if not ln["moving"]:
+        if not (ln["moving"] or ln["active"]):
             continue
         el = ln["element"]
         changed = ln.get("changed") or {}
+        cel = changed.get("element")
+        feedback = (1 if ELEMENT_GEN.get(cel) == el else
+                    -1 if ELEMENT_CTRL.get(cel) == el else 0)
+        ln["feedback"] = {1:"回头生", -1:"回头克", 0:"无回头生克"}[feedback]
+        ln["direct_change_score"] = feedback if ln is yong_line else 0
+        score += ln["direct_change_score"]
+        if feedback:
+            notes.append(f"第{ln['position']}爻化{changed['branch']}{ln['feedback']}本位。")
+        if ln is yong_line or feedback < 0 or ln["broken"] or "日合" in ln["calendar_notes"]:
+            continue
+        if ln["active"]:
+            notes.append(f"第{ln['position']}爻旺而日冲，暗动。")
         if ELEMENT_GEN[el] == yong_el:
             score += 1
-            notes.append(f"第{ln['position']}爻发动生用神，主有助力。")
+            notes.append(f"第{ln['position']}爻发动生用神。")
         if ELEMENT_CTRL[el] == yong_el:
             score -= 1
-            notes.append(f"第{ln['position']}爻发动克用神，主有阻力。")
-        if changed:
-            cel = changed.get("element", "")
-            if ELEMENT_GEN[cel] == yong_el:
-                score += 1
-                notes.append(f"第{ln['position']}爻化出{changed.get('liuqin')}{changed.get('branch')}生用神，转机可期。")
-            if ELEMENT_CTRL[cel] == yong_el:
-                score -= 1
-                notes.append(f"第{ln['position']}爻化出{changed.get('liuqin')}{changed.get('branch')}克用神，需防反复。")
+            notes.append(f"第{ln['position']}爻发动克用神。")
     if ELEMENT_GEN[ying_line["element"]] == shi_line["element"]:
         score += 1
         notes.append("应爻生世，外部环境对我有助。")
@@ -340,6 +423,15 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
 
     ben_name = _hex_name(bits)
     bian_name = _hex_name(changed_bits_str)
+    motion = []
+    for label, line in (("世", shi_line), ("应", ying_line)):
+        if line["moving"]:
+            motion.append(f"{label}爻第{line['position']}爻发动")
+        elif line["active"]:
+            motion.append(f"{label}爻暗动")
+    motion_text = "、".join(motion)+"。" if motion else "世应无明动，亦未见暗动。"
+    if not moving and motion:
+        motion_text = "六爻无明动。" + motion_text
     yong_label = target if target != "世爻" else "世爻"
     summary = f"本卦{ben_name} 属{palace_info['palace']}宫 {yong_label}为用 月令{month_branch}月 断为{fortune}"
 
@@ -355,8 +447,8 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
             "content": (
                 f"所问之事：{question}。摇得本卦{ben_name}，属{palace_info['palace']}宫{palace_el}，为{palace_info['kind']}。"
                 f"世爻在第{palace_info['shi']}爻，应爻在第{palace_info['ying']}爻。"
-                + (f"动爻为第{'、第'.join(str(m) for m in moving)}爻，变为{bian_name}。" if moving else "六爻安静，无动爻，以本卦卦象与用神旺衰断之。")
-                + f"起卦日干为{day_stem}，月建为{month_branch}月，五行属{month_el}。"
+                + (f"动爻为第{'、第'.join(str(m) for m in moving)}爻，变为{bian_name}。" if moving else "六爻无明动，以本卦卦象与用神旺衰断之。")
+                + f"起卦日为{day_stem}{day_branch}，月建为{month_branch}月，五行属{month_el}。"
             ),
         },
         {
@@ -364,7 +456,8 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
             "content": (
                 f"{yong['reason']}{yong_desc}"
                 f"用神在月建{month_branch}月处于{state}地，得{state_score}分。"
-                + (f"用神临第{'、第'.join(str(p) for p in yong['positions'])}爻。" if yong["positions"] else "")
+                f"日月作用{'、'.join(yong_line['calendar_notes']) or '平'}，调整{yong_line['day_score']:+d}分。"
+                + (f"候选在第{'、第'.join(str(p) for p in yong['positions'])}爻。" if yong["positions"] else "")
                 + ("用神伏藏，需待时机引动。" if fushen else "用神现于卦中，事有可寻之象。")
             ),
         },
@@ -373,7 +466,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
             "content": (
                 f"世爻为{shi_line['liuqin']}{shi_line['stem']}{shi_line['branch']}{shi_line['element']}，"
                 f"应爻为{ying_line['liuqin']}{ying_line['stem']}{ying_line['branch']}{ying_line['element']}。"
-                + (" ".join(notes[:4]) if notes else "世应安静，动变不显，事态暂以平稳论。")
+                + motion_text + " ".join(notes)
             ),
         },
         {
@@ -412,6 +505,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         },
         "yong_shen": {
             **yong,
+            "selected": yong_line["position"],
             "label": yong_label,
             "element": yong_el,
             "state": state,

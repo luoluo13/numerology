@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...knowledge import library
-from ...textutil import sanitize_text
 
 
 def _pillars_text(person: dict[str, Any]) -> str:
@@ -76,7 +74,7 @@ def build_sections(
     relation_type: str,
 ) -> list[dict[str, Any]]:
     dims_text = "；".join(
-        f"{d['title']}得分{d['score']}分，权重{d['weight']}%" for d in scoring.get("dimensions", [])
+        f"{d['title']}得分{d['score']}分，权重{d['weight']}%，计入总分{d['contribution']:.2f}分" for d in scoring.get("dimensions", [])
     )
     overview = (
         f"{scoring.get('summary', '')}{dims_text}。"
@@ -119,29 +117,20 @@ def build_sections(
         {"title": "相处建议", "content": tips_text},
     ]
 
-    romantic = relation_type in ("情侣", "婚姻", "通用")
-    try:
-        if romantic:
-            hits = library.search("夫妻聚会", limit=1)
-            if not hits:
-                hits = library.search("夫妻", limit=1)
-        else:
-            hits = library.search("论支元六合", limit=1)
-            if not hits:
-                hits = library.search("六合", limit=1)
-    except Exception:
-        hits = []
-    if hits:
-        refs = []
-        for hit in hits[:1]:
-            snippet = sanitize_text(hit.get("snippet", ""))
-            if len(snippet) > 220:
-                snippet = snippet[:220] + "…"
-            refs.append(f"《{hit.get('book', '')}》{hit.get('title', '')}：{snippet}")
-        principle = "合冲情性与夫妻宫位之理" if romantic else "合冲情性与日支宫位之理"
-        sections.append({
-            "title": "典籍参证",
-            "content": "；".join(refs) + f"。典籍所论重在{principle}，正可依此参详两人相处之机。",
-            "source": hits[0].get("book", "三命通会"),
-        })
+    support = [f"{d['role']}{d['use']}{d['element']}，对方占{d['pct']}%，计入互补分{d['contribution']:.2f}"
+               for d in wuxing["support_details"]]
+    reasons = [f"{person['name']}取用依据为{person['favorable']['reason']}。{person['favorable']['caution']}"
+               for person in (a, b)]
+    sections.append({"title": "取用与权重", "content": "\n".join(reasons + support + [
+        "项目按双方等权、各自主次用逐项平均计算互补分，互补分占五行项的65%。",
+        "，".join(f"{i['detail']}（{i['weight']:+g}）" for i in relations["items"]),
+        f"干支权重合计{relations['net']:g}，折算为{relations['score']}分。"])})
+    checks = []
+    for hit in relations["double"]:
+        note = "同旬" if hit["same_xun"] else "异旬"
+        damage = "、".join(hit["breaks"]) or "未见其他柱争合或冲破刑"
+        checks.append(f"{hit['pair']}干支俱合，{'、'.join(hit['xun'])}{note}，{damage}。")
+    sections.append({"title": "干支双合核对", "content": "\n".join(checks or ["两造未见干支俱合的柱对。"]) +
+        "《三命通会》第740行分同旬君臣、异旬夫妻，另须察上下位次、和气贵神及冲破刑煞。"
+        "跨盘仅比照双合与旬别，干合、支合各按项目权重计一次，格名不另计分。"})
     return sections

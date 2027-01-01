@@ -51,6 +51,8 @@ WENCHANG = {
 }
 
 # 六壬类神取用，参六壬大全毕法赋、心镜及诸占门类神例
+from .topics import match_topic
+
 LIUREN_TOPICS: tuple[dict[str, Any], ...] = (
     {
         "topic": "求财",
@@ -232,18 +234,16 @@ def _yuejiang(dt: datetime) -> dict[str, str]:
     return {"branch": branch, "name": YUEJIANG_NAMES[branch], "term": name, "term_time": when.strftime("%Y-%m-%d %H:%M")}
 
 
-def _shehai_depth(top: str, bottom: str) -> int:
-    """涉害以所临地盘前行归本家，途经地盘支及其寄宫干克上神者逐重计数。"""
+def _shehai_depth(top: str, bottom: str, relation: str) -> int:
+    """《六壬大全》涉害。起处和本家不重复计，支与寄干各算一重。"""
     target = _el(top)
     depth = 0
-    pos = (_b(bottom) + 1) % 12
-    while pos != _b(top):
-        if ELEMENT_CTRL[BRANCH_ELEMENTS[pos]] == target:
-            depth += 1
-        for gan in JI_GAN.get(BRANCHES[pos], ""):
-            if ELEMENT_CTRL[STEM_ELEMENTS[STEMS.index(gan)]] == target:
-                depth += 1
-        pos = (pos + 1) % 12
+    for step in range(1, (_b(top) - _b(bottom)) % 12):
+        ground = BRANCHES[(_b(bottom) + step) % 12]
+        for symbol in ground + JI_GAN.get(ground, ""):
+            other = STEM_ELEMENTS[STEMS.index(symbol)] if symbol in STEMS else _el(symbol)
+            attacker, victim = (target, other) if relation == "上克下" else (other, target)
+            depth += ELEMENT_CTRL[attacker] == victim
     return depth
 
 
@@ -258,7 +258,7 @@ def _resolve_many(cands: list[dict[str, Any]], gang: bool) -> tuple[str, str, st
         chosen = bi[0]
         return chosen["top"], "知一", f"课中下贼上或上克下不止一课，取与日干阴阳相比者{chosen['top']}发用，为知一课。"
     pool = bi if bi else cands
-    depths = [_shehai_depth(k["top"], k["bottom"]) for k in pool]
+    depths = [_shehai_depth(k["top"], k["bottom"], k["rel"]) for k in pool]
     deepest = max(depths)
     tie = [k for k, d in zip(pool, depths) if d == deepest]
     if len(tie) > 1:
@@ -387,7 +387,7 @@ def _pick_chuan(ke: list[dict[str, Any]], day_stem: str, day_branch: str, top: A
 
 
 def _extra_keti(chuan: list[str], ke: list[dict[str, Any]], jiang: dict[str, str], day_stem: str, day_branch: str, day_el: str,
-                states: dict[str, str], xun: dict[str, Any], hour_el: str, dun: dict[str, str], gui_ground: str, chu_ground: str) -> list[dict[str, Any]]:
+                states: dict[str, str], xun: dict[str, Any], hour_el: str, dun: dict[str, str], gui_ground: str, chu_ground: str, hour_branch: str, month_branch: str) -> list[dict[str, Any]]:
     """课经集诸格：三光、六仪、全局、间传、连珠、三交、无禄、绝嗣、九丑、斩关、龙战、游子、闭口、励德、天网、鬼墓。"""
     found: list[dict[str, Any]] = []
     chu, zhong, mo = chuan
@@ -399,8 +399,9 @@ def _extra_keti(chuan: list[str], ke: list[dict[str, Any]], jiang: dict[str, str
 
     if chu in (ke[0]["top"], ke[2]["top"]) and states.get(chu) in ("旺", "相") and jiang.get(zhong) in AUSPICIOUS and jiang.get(mo) in AUSPICIOUS:
         add("三光", 12, "日辰发用，用神旺相，中末传乘吉将，主加官进爵，庆贺之荣。")
-    if chu == xun["head_branch"]:
-        add("六仪", 6, "六甲旬首发用，仪象堂堂，凡事正大，可获贵人扶助。")
+    if xun["head_branch"] in chuan:
+        position = "初中末"[chuan.index(xun["head_branch"])]
+        add("六仪", 6, f"旬首入{position}传，仪象堂堂，凡事正大，可获贵人扶助。")
     ju = SANHE_JU.get(frozenset(chuan))
     if ju:
         ju_el = ju[0]
@@ -411,20 +412,37 @@ def _extra_keti(chuan: list[str], ke: list[dict[str, Any]], jiang: dict[str, str
         add("间传", 2, "三传隔位而进或隔位而退，事多间隔层次，有进有退。")
     elif steps == {1} or steps == {11}:
         add("连珠", 4, "三传相连如贯珠，进退顺递，事情连贯绵长，接续不绝。")
-    if day_branch in ZHONG and tops <= ZHONG and set(chuan) <= ZHONG:
-        add("三交", -12, "四仲日占，四课上神与三传皆仲，三交主阴私不明，事多纠葛。")
+    if day_branch in ZHONG and set(chuan) <= ZHONG:
+        riders = {jiang[b] for b in chuan}
+        if {ke[2]["top"], ke[3]["top"]} <= ZHONG and riders & {"太阴", "六合"}:
+            add("三交", -12, "支阳支阴、三传皆仲，传乘阴合，依三交本式。")
+        elif hour_branch in ZHONG and tops <= ZHONG and riders & {"天后", "朱雀", "太阴", "六合"}:
+            add("三交", -12, "四仲日时课传皆仲，将逢后雀阴合，依三交别式。")
     if len(tops) == 4 and relations == {"上克下"}:
         add("无禄", -15, "四课皆上克下，上克无禄，尊长无靠，事多乖离。")
     if len(tops) == 4 and relations == {"下贼上"}:
         add("绝嗣", -15, "四课皆下贼上，下克绝嗣，尊卑失序，小人无礼肆纵横。")
     if day_branch in ZHONG and day_stem in "乙戊己辛壬":
-        add("九丑", -8, "九丑日占，乙戊己辛壬配子午卯酉，事多不睦，男女乖违。")
+        if chu == "丑" and chu_ground in ZHONG:
+            add("九丑", -8, "九丑日丑临四仲发用。")
+        elif ke[2]["top"] == "丑":
+            add("九丑", -8, "九丑日丑临日支，依不发用而临支之式。")
     if chu in ("辰", "戌") and chu_ground in (JI_GONG[day_stem], day_branch):
         add("斩关", 3, "魁罡加临日辰发用，如斩关而出，利于行动远行，不利安居。")
     if chu in ("卯", "酉") and day_branch in ("卯", "酉"):
         add("龙战", -6, "卯酉日发用卯酉，龙战于野，门庭不宁，事多乖离。")
-    if chu in JI_SHEN and dun.get(chu) == "丁":
-        add("游子", -2, "季神发用又乘丁，游子主远行游动，心志不定。")
+    if set(chuan) <= JI_SHEN:
+        tianma = BRANCHES[(6 + 2 * ((_b(month_branch) - 2) % 12)) % 12]
+        moving = []
+        for b in chuan:
+            if dun.get(b) == "丁":
+                moving.append("旬丁" + b)
+            if b == tianma:
+                moving.append("天马" + b + "，兼海角")
+            if b == YIMA[day_branch]:
+                moving.append("驿马" + b)
+        detail = "、".join(dict.fromkeys(moving)) if moving else "依三传皆土式"
+        add("游子", -2, "三传皆季土，" + detail + "。")
     if chu == xun["tail_branch"] and chu_ground == xun["head_branch"]:
         add("闭口", -2, "旬尾加旬首发用，闭口不言，事多隐秘难明。")
     if gui_ground in ("卯", "酉"):
@@ -724,16 +742,10 @@ def _resolve_yongshen(payload: dict[str, Any], question: str, ctx: dict[str, Any
                 topic = item
                 break
         if topic is None:
-            for item in LIUREN_TOPICS:
-                if any(k in explicit for k in item["keywords"]):
-                    topic = item
-                    break
+            topic = match_topic(explicit, ((r["keywords"],r) for r in LIUREN_TOPICS))
     if topic is None:
         text = f"{question or ''} {explicit}"
-        for item in LIUREN_TOPICS:
-            if any(k in text for k in item["keywords"]):
-                topic = item
-                break
+        topic = match_topic(text, ((r["keywords"],r) for r in LIUREN_TOPICS))
     if topic is None:
         return {
             "topic": "综合",
@@ -864,7 +876,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
     season = SEASON_BY_MONTH[fp["month"]["branch"]]
     states = {branch: WANGXIANG[season][_el(branch)] for branch in BRANCHES}
     tianpan = {ground: top(ground) for ground in BRANCHES}
-    extra = _extra_keti(chuan, ke, jiang, day_stem, day_branch, day_el, states, xun, _el(hour_branch), dun, gui_ground, under(chuan[0]))
+    extra = _extra_keti(chuan, ke, jiang, day_stem, day_branch, day_el, states, xun, _el(hour_branch), dun, gui_ground, under(chuan[0]), hour_branch, BRANCHES[fp["month"]["branch"]])
 
     question_text = str(payload.get("question") or "").strip()[:200]
     benming, xingnian, _ = _resolve_birth(payload, dt)

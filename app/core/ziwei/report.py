@@ -121,6 +121,13 @@ def build_sections(chart: dict[str, Any], patterns: list[dict[str, Any]]) -> lis
         palace_lines.append(line)
     sections.append({"title": "十二宫详览", "content": "".join(palace_lines)})
 
+    annual = chart["liunian"]
+    minor = chart["current_xiaoxian"]
+    if minor:
+        sections.append({"title": f"{annual['year']}年流曜与小限",
+                         "content": f"流年命宫在{annual['ming_branch']}，小限在{minor['branch']}{minor['palace']}。"
+                         + "、".join(f"{star}在{branch}" for star, branch in annual["stars"].items()) + "。"})
+
     # 5 大限运势
     cur = chart.get("current_daxian")
     dx_parts = []
@@ -130,8 +137,10 @@ def build_sections(chart: dict[str, Any], patterns: list[dict[str, Any]]) -> lis
             f"自{cur['start_age']}岁至{cur['end_age']}岁，行{cur['palace']}，{cur['branch']}位。"
         )
     else:
-        if chart["current_age"] < chart["wuxing_ju"]["number"]:
-            dx_parts.append(f"当前虚岁{chart['current_age']}岁，尚未起大限，行童限。")
+        if chart["current_age"] < 1:
+            dx_parts.append("观察年早于出生年，尚未起限。")
+        elif chart["current_age"] < chart["wuxing_ju"]["number"]:
+            dx_parts.append(f"当前虚岁{chart['current_age']}岁，尚未起大限，童限在{chart['child_limit']}。")
         else:
             dx_parts.append(f"当前虚岁{chart['current_age']}岁，已行过十二大限。")
     dx_lines = []
@@ -148,9 +157,11 @@ def build_sections(chart: dict[str, Any], patterns: list[dict[str, Any]]) -> lis
     if patterns:
         pat_items = []
         for p in patterns:
-            extra = ""
+            extra = "、".join(p["conditions"]["required"]) + "。"
+            if p["conditions"]["bonus"]:
+                extra += "助力有" + "、".join(p["conditions"]["bonus"]) + "。"
             if p["conditions"]["breaking"]:
-                extra = "破格或减力：" + "、".join(p["conditions"]["breaking"]) + "。"
+                extra += "减力因素有" + "、".join(p["conditions"]["breaking"]) + "。"
             pat_items.append(f"{p['name']}，{LEVEL_LABELS[p['level']]}。{p['description']}{extra}出处{p['source']}")
         sections.append({"title": "格局总评", "content": "".join(pat_items)})
     else:
@@ -165,7 +176,7 @@ def build_sections(chart: dict[str, Any], patterns: list[dict[str, Any]]) -> lis
 def build_summary(chart: dict[str, Any], patterns: list[dict[str, Any]]) -> str:
     pal = _palace_by_branch(chart, chart["ming_branch"])
     ming_txt = _stars_text(pal["major"], "命无正曜")
-    pat_txt = "、".join(p["name"] for p in patterns[:3]) or "无成格"
+    pat_txt = "、".join(p["name"] for p in [x for x in patterns if x["level"] != "neutral"][:3]) or "无成格"
     return (
         f"{chart['yinyang']}，{chart['wuxing_ju']['name']}，命宫在{chart['ming_branch_name']}坐{ming_txt}，"
         f"身宫在{chart['shen_branch_name']}，格局：{pat_txt}"

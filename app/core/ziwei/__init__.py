@@ -50,6 +50,8 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         "da_xian": chart["da_xian"],
         "current_age": chart["current_age"],
         "current_daxian": chart["current_daxian"],
+        "current_xiaoxian": chart["current_xiaoxian"],
+        "child_limit": chart["child_limit"],
         "liunian": chart["liunian"],
         "palaces": chart["palaces_out"],
         "patterns": patterns,

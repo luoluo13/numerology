@@ -15,7 +15,7 @@ def _clamp(value: float, low: float = 0, high: float = 100) -> int:
 
 def _fav_set(person: dict[str, Any]) -> set[str]:
     fav = person.get("favorable", {})
-    return set(fav.get("elements") or []) | set(fav.get("primary") or []) | set(fav.get("fuyi_elements") or [])
+    return set(fav.get("elements") or []) | set(fav.get("primary") or []) | set(fav.get("secondary") or [])
 
 
 def _year_info(person: dict[str, Any], year: int) -> dict[str, Any]:

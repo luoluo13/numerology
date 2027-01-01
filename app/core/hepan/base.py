@@ -43,18 +43,14 @@ def prepare_person(profile: dict[str, Any], role: str) -> dict[str, Any]:
         "gender": profile.get("gender") or "男",
         "birth_datetime": profile.get("birth_datetime") or "",
         "calendar": profile.get("calendar") or "公历",
+        "as_of": profile.get("as_of"),
         "city": profile.get("city") or "",
     }
     chart = bazi.calculate(payload)
     day_stem = chart["day_master"]["stem"]
     day_el = chart["day_master"]["element"]
     fav = chart["favorable"]
-    favorable_elements = _dedupe(
-        list(fav.get("elements") or [])
-        + list(fav.get("primary") or [])
-        + list(fav.get("fuyi_elements") or [])
-        + list(fav.get("tiaohou_elements") or [])
-    )
+    favorable_elements = _dedupe(list(fav["primary"]) + list(fav["secondary"]))
     avoid_elements = _dedupe(list(fav.get("avoid") or []))
 
     pillars = []
@@ -86,6 +82,8 @@ def prepare_person(profile: dict[str, Any], role: str) -> dict[str, Any]:
             "stem_element": current_cycle.get("stem_element", ""),
             "branch_element": current_cycle.get("branch_element", ""),
             "favorable": bool(current_cycle.get("favorable")),
+            "start_at": current_cycle["start_at"],
+            "end_at": current_cycle["end_at"],
             "start_year": current_cycle.get("start_year"),
             "end_year": current_cycle.get("end_year"),
             "start_age": current_cycle.get("start_age"),

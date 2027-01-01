@@ -88,17 +88,20 @@ def result_context(result: dict[str, Any]) -> str:
             f"日主 {result['day_master']['stem']}{result['day_master']['element']} 旺衰 {result['strength']['level']} 综合得分 {result['strength']['score']} 基础得分 {result['strength'].get('raw_score')}",
             "旺衰依据 " + "；".join(f"{b['label']}加{b['points']}分 {b['note']}" for b in result['strength'].get('basis', [])),
             f"五行个数 {result['five_elements']['counts']} 力量 {result['five_elements']['scores']}",
-            f"调候用神 {result['favorable'].get('tiaohou_stems')} 属 {result['favorable'].get('primary')} 扶抑参考 {result['favorable'].get('fuyi_elements')} 宜避 {result['favorable']['avoid']} 提示 {result['favorable'].get('caution')}",
+            f"调候用神 {result['favorable'].get('tiaohou_stems')} 属 {result['favorable'].get('tiaohou_elements')} 全局主用 {result['favorable'].get('primary')} 次用 {result['favorable'].get('secondary')} {result['favorable'].get('reason')} {result['favorable'].get('case_references')} 扶抑参考 {result['favorable'].get('fuyi_elements')} 宜避 {result['favorable']['avoid']} 提示 {result['favorable'].get('caution')}",
             f"十神权重 {result['ten_gods']['weights']}",
             f"大运 {result['luck']['direction']} {result['luck']['start_text']} {cycles}",
             f"当前流年 {result['current_year']['year']}年 {result['current_year']['gz']} 主{result['current_year']['ten_god']}",
             "四柱明细 " + hidden,
-            f"穷通宝鉴调候原文 {result.get('tiaohou', {}).get('title')} " + "".join(result.get("tiaohou", {}).get("paragraphs", [])[:1])[:500],
+            f"调候分工 {result.get('tiaohou', {}).get('roles')}",
+            *(f"《穷通宝鉴》{p['title']}第{p['line']}行 {p['text']}"
+              for p in result.get("tiaohou", {}).get("passages", [])),
         ]
         return "\n".join(lines)
     if tech == "meihua":
         return "\n".join([
             f"所问 {result.get('question')} 起卦方式 {result.get('method_label')}",
+            f"综合路径 {result.get('judgment', '')}",
             f"本卦 {result['ben']['name']} 卦辞 {result['ben']['gua_ci']} 卦意 {result['ben']['meaning']}",
             f"互卦 {result['hu']['name']} 变卦 {result['bian']['name']} 动爻 第{result['moving_line']}爻",
             f"体卦 {result['ti']['name']}{result['ti']['element']} 用卦 {result['yong']['name']}{result['yong']['element']}",
@@ -193,7 +196,7 @@ def result_context(result: dict[str, Any]) -> str:
                 f"{person.get('name')} {person.get('gender')} 出生{person.get('birth_text')} 四柱{pillars} "
                 f"日主{person.get('day_master', {}).get('stem', '')}{person.get('day_master', {}).get('element', '')} "
                 f"{person.get('strength', {}).get('level', '')} "
-                f"喜用{'、'.join(fav.get('elements') or [])} 调候{'、'.join(fav.get('tiaohou_stems') or [])} "
+                f"主用{fav.get('primary')} 次用{fav.get('secondary')} 依据{fav.get('reason')} 调候{'、'.join(fav.get('tiaohou_stems') or [])} "
                 f"忌{'、'.join(fav.get('avoid') or [])}"
             )
         rel = result.get("relations", {})
@@ -209,6 +212,7 @@ def result_context(result: dict[str, Any]) -> str:
             f"五行互补 {result.get('wuxing', {}).get('summary', '')}",
             f"日主十神 甲视乙为{rel.get('day_master_relation', {}).get('a_sees_b', '')} 乙视甲为{rel.get('day_master_relation', {}).get('b_sees_a', '')} 日干{rel.get('day_stem', {}).get('detail', '')} 日支{rel.get('day_branch', {}).get('detail', '')}",
             f"四柱关系 {items}",
+            f"双合与冲破 {rel.get('double', [])} 互补分明细 {result.get('wuxing', {}).get('support_details', [])}",
             f"{palace.get('title', '日支宫位')} {palace.get('summary', '')}",
             f"大运流年 {fortune.get('summary', '')}",
             f"要点 {'；'.join(result.get('highlights') or [])}",
@@ -242,7 +246,8 @@ def result_context(result: dict[str, Any]) -> str:
             f"化{h['hua']} {h['star']}落{h['palace']}{h['branch']}" for h in result.get("sihua", [])
         )
         patterns_txt = "；".join(
-            f"{p['name']}（{p.get('level_label', '')}）" for p in result.get("patterns", [])
+            f"{p['name']}（{p.get('level_label', '')}）{p.get('conditions', {})} {p.get('source', '')}"
+            for p in result.get("patterns", [])
         ) or "未见常见成格"
         dx = result.get("current_daxian")
         dx_txt = (
@@ -259,6 +264,7 @@ def result_context(result: dict[str, Any]) -> str:
             f"生年四化 {sihua_txt}",
             f"格局 {patterns_txt}",
             f"当前虚岁 {result.get('current_age')} 当前大限 {dx_txt}",
+            f"小限 {result.get('current_xiaoxian')} 童限 {result.get('child_limit')} 流曜 {ln.get('stars')} 流年四化 {ln.get('sihua')}",
             f"当前流年 {ln.get('year')} {ln.get('gz')} 流年命宫在{ln.get('ming_palace', '')}{ln.get('ming_branch', '')}位",
         ])
     if tech == "qimen":
@@ -344,7 +350,7 @@ def build_resource_context(resources: dict[str, Any]) -> str:
     focus_ctx = resources.get("focus_bazi_context") or ""
     if focus and focus_ctx and not resources.get("focus_bazi_is_session"):
         parts.append(
-            f"用户提到的档案 {focus.get('name', '')} 的完整命盘资料：\n{focus_ctx[:2200]}"
+            f"用户提到的档案 {focus.get('name', '')} 的完整命盘资料：\n{focus_ctx}"
         )
 
     readings = resources.get("readings") or []
@@ -363,14 +369,14 @@ def build_resource_context(resources: dict[str, Any]) -> str:
         ctx = r.get("context") or ""
         parts.append(
             f"已调取推演记录{r.get('seq', r['id'])}，类型{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
-            f"标题{sanitize_text(r.get('title') or '')}，时间{r.get('created_at', '')}：\n{ctx[:1800]}"
+            f"标题{sanitize_text(r.get('title') or '')}，时间{r.get('created_at', '')}：\n{ctx}"
         )
 
     hits = resources.get("library_hits") or []
     if hits:
         lines = []
         for h in hits:
-            lines.append(f"《{h.get('book', '')}》{h.get('title', '')}：{h.get('snippet', '')}")
+            lines.append(f"《{h.get('book', '')}》{h.get('title', '')} 第{h.get('line', '未标')}行 {h.get('snippet', '')}")
         parts.append("典籍阁检索到的相关原文，可据此引用并标明书名：\n" + "\n".join(lines))
 
     return "\n\n".join(parts)
@@ -401,7 +407,7 @@ def resource_reply(question: str, resources: dict[str, Any], profile: dict[str, 
                 )
             focus = resources.get("focus_profile")
             if focus and resources.get("focus_bazi_context"):
-                lines.append(f"{focus.get('name', '')}的完整命盘：\n{resources['focus_bazi_context'][:1200]}")
+                lines.append(f"{focus.get('name', '')}的完整命盘：\n{resources['focus_bazi_context']}")
             blocks.append("\n".join(lines))
         else:
             blocks.append("命例档案中还没有记录，可以先在命例档案页建立档案。")
@@ -413,7 +419,7 @@ def resource_reply(question: str, resources: dict[str, Any], profile: dict[str, 
             for r in focus_readings[:2]:
                 lines.append(
                     f"记录{r.get('seq', r['id'])}，{TECHNIQUE_LABELS.get(r.get('technique', ''), r.get('technique', ''))}，"
-                    f"{r.get('title', '')}。\n{r.get('context', '')[:1200]}"
+                    f"{r.get('title', '')}。\n{r.get('context', '')}"
                 )
             blocks.append("\n".join(lines))
         else:
@@ -439,8 +445,8 @@ def resource_reply(question: str, resources: dict[str, Any], profile: dict[str, 
                 blocks.append("典籍阁暂未加载到典籍文本。")
         elif hits:
             lines = ["以下为典籍阁检索到的相关原文："]
-            for h in hits[:4]:
-                lines.append(f"《{h.get('book', '')}》{h.get('title', '')}：{h.get('snippet', '')}")
+            for h in hits:
+                lines.append(f"《{h.get('book', '')}》{h.get('title', '')} 第{h.get('line', '未标')}行 {h.get('snippet', '')}")
             blocks.append("\n".join(lines))
         else:
             blocks.append("典籍阁中未检索到与问题直接相关的段落，可以换一个关键词再试，或在典籍阁页面按书名检索。")

@@ -102,6 +102,8 @@ def build(
         },
     ]
 
+    for d in dims:
+        d["contribution"] = d["weight"] * d["score"] / 100
     overall = int(round(sum(d["score"] * d["weight"] for d in dims) / 100.0))
     overall = max(0, min(100, overall))
     level = _level(overall)
