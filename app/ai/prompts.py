@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..core import engine
+from . import pet_reply
 
 SYSTEM_PROMPT = """你是玄枢，一位熟悉中国传统命理典籍的智能顾问。你的知识依据以典籍阁所藏穷通宝鉴、滴天髓、三命通会、千里命稿、皇极经世书、六壬大全、奇门遁甲统宗、遁甲演义为基础，紫微斗数参紫微斗数全书、奇门参烟波钓叟歌要义，同时尊重现代常识与理性精神。
 
@@ -15,6 +16,7 @@ SYSTEM_PROMPT = """你是玄枢，一位熟悉中国传统命理典籍的智能�
 6 你可以读取命例档案、推演记录与典籍阁资料。若下方提供了这些资料，请优先结合它们作答；涉及具体档案或记录时点明来源；没有提供的档案、记录或原文不要编造。资料中的档案与推演记录序号会随删除自动重排，引用时必须使用本次资料给出的当前序号，不要沿用历史对话中的旧编号，也不要把内部编号当作记录序号。"""
 
 TECHNIQUE_HINTS = {
+    "pet": pet_reply.HINT,
     "bazi": "当前采用八字命理。请围绕四柱、日主旺衰、五行喜忌、调候用神、十神心性、大运流年展开。分别说明调候、扶抑、全局主次用和病药，遇同柱书例保留其语境。",
     "meihua": "当前采用梅花易数。请围绕本卦、互卦、变卦、动爻、体卦与用卦的生克关系展开，按所问对象看上下互卦及救应，先论当下，再论过程与结果。",
     "liuyao": "当前采用六爻问卦。请围绕用神、世爻应爻、日月旺衰、伏神飞神、空破与动爻本位回头生克展开，语言要贴近所问之事。",
@@ -33,6 +35,8 @@ def build_system_prompt(
     assistant_name: str = "玄枢",
     resource_text: str = "",
 ) -> str:
+    if technique == "pet":
+        return TECHNIQUE_HINTS["pet"] + "\n\n" + context_text
     parts = [SYSTEM_PROMPT.replace("玄枢", assistant_name or "玄枢")]
     hint = TECHNIQUE_HINTS.get(technique)
     if hint:
@@ -56,6 +60,10 @@ def build_system_prompt(
 
 def build_reading_prompt(technique: str, result: dict[str, Any]) -> str:
     label = engine.TECHNIQUE_LABELS.get(technique, technique)
+    if result.get("pet"):
+        pet = result["pet"]
+        return (f"请解读这份{pet['label']}的{label}，围绕{pet['topic']}，结合本命与当前岁运说明取舍。"
+                "只写行为分析和具体相处办法，约三百字，说明观察到什么时可以推进，什么情况下应退回。")
     return (
         f"请对这份{label}推演结果做深度解读，控制在八百字左右。\n"
         "结构建议：先给一段总评，再分三到四个小标题展开，最后给出贴合现实的温和建议。\n"

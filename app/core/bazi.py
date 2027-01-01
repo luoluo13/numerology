@@ -251,7 +251,7 @@ def _compute_shensha(pillars: dict, day_stem: str) -> list[dict[str, str]]:
     return found
 
 
-def calculate(payload: dict[str, Any]) -> dict[str, Any]:
+def calculate(payload: dict[str, Any], *, use_cases: bool = True) -> dict[str, Any]:
     name = (payload.get("name") or "命主").strip()
     gender = payload.get("gender") or "男"
     dt = _parse_dt(payload.get("birth_datetime", ""))
@@ -360,7 +360,7 @@ def calculate(payload: dict[str, Any]) -> dict[str, Any]:
         fuyi_reason = "日主中和，宜顺其气势而调其寒暖燥湿。"
 
     primary_elements, secondary_elements, avoid_elements, use_reason, references = yongshen.resolve(
-        fp, scores, support_els, fuyi_elements, tiaohou_elements, HIDDEN_STEMS)
+        fp, scores, support_els, fuyi_elements, tiaohou_elements, HIDDEN_STEMS, use_cases=use_cases)
     favorable_elements = primary_elements + secondary_elements
     overlap = [el for el in tiaohou_elements if el not in primary_elements]
     caution = ("、".join(overlap) + "列入调候，未列全局主用。") if overlap else ""

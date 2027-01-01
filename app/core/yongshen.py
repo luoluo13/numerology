@@ -52,7 +52,7 @@ def _cases():
     return result
 
 
-def resolve(fp, scores, support, fuyi, climate, hidden):
+def resolve(fp, scores, support, fuyi, climate, hidden, *, use_cases=True):
     keys = ("year","month","day","hour")
     gz = tuple(fp[k]["gz"] for k in keys)
     dm = cal.STEM_ELEMENTS[fp["day"]["stem"]]
@@ -61,7 +61,7 @@ def resolve(fp, scores, support, fuyi, climate, hidden):
     output = cycle[(cycle.index(dm) + 1) % 5]
     roots = [h for g in gz for h,_ in hidden[g[1]]]
     exposed = [gz[i][0] for i in (0,1,3)]
-    ref = _cases().get(gz, [])
+    ref = _cases().get(gz, []) if use_cases else []
     main = [e for e in climate if e in fuyi] or list(fuyi)
     reason = "调候与扶抑交集" if any(e in fuyi for e in climate) else "扶抑取用，调候另列"
     disease, remedy = [], []

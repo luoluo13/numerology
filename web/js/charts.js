@@ -1,3 +1,4 @@
+import { renderPet } from "./pets.js";
 import { escapeHtml, icon, cleanText, renderMarkdown, TECH_META } from "./ui.js";
 
 function elClass(el) {
@@ -58,6 +59,7 @@ function renderBaziVisual(r) {
     </div>`;
   }).join("");
 
+  if (r.pet) return renderPet(r, { pillarsHtml, meters }, renderSections);
   const shenshaHtml = (r.shensha || []).length
     ? r.shensha.map((s) => `<span class="chip gold" title="${escapeHtml(s.note || "")}">${escapeHtml(s.name)} ${escapeHtml(s.position)}${escapeHtml(s.branch)}</span>`).join("")
     : `<span class="chip">四柱平和</span>`;
@@ -566,11 +568,12 @@ function renderZiweiVisual(r) {
       ${misc ? `<div class="zw-misc">${misc}</div>` : ""}
       <div class="zw-cell-foot">
         <span class="zw-gz">${escapeHtml(p.stem)}${escapeHtml(p.branch)}</span>
-        ${dx ? `<span class="zw-dxrange">${dx.start_age}至${dx.end_age}</span>` : ""}
+        ${dx ? `<span class="zw-dxrange">${r.pet ? escapeHtml(dx.start_at.slice(0, 10)) + "起" : `${dx.start_age}至${dx.end_age}`}</span>` : ""}
       </div>
     </div>`;
   }).join("");
 
+  if (r.pet) return renderPet(r, { cells }, renderSections);
   const sihuaChips = (r.sihua || []).map((h) => `<span class="zw-hua-chip hua-${ZW_HUA_CLS[h.hua] || ""}">化${escapeHtml(h.hua)} ${escapeHtml(h.star)} ${escapeHtml(h.palace)}</span>`).join("");
   const center = `<div class="zw-center" style="grid-row:2 / span 2;grid-column:2 / span 2">
     <div class="zw-center-head">

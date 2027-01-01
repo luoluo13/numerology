@@ -51,6 +51,11 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS pet_chat_turns (
+    message_id INTEGER PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+    reading_id INTEGER REFERENCES readings(id) ON DELETE SET NULL
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -235,7 +240,8 @@ def get_reading_by_number(number: int) -> dict[str, Any] | None:
     return get_reading(row["id"]) if row else None
 
 
-def list_reading_meta(limit: int = 60, technique: str | None = None, q: str | None = None) -> list[dict[str, Any]]:
+def list_reading_meta(limit: int = 60, technique: str | None = None, q: str | None = None,
+                      *, pets_only: bool | None = None) -> list[dict[str, Any]]:
     sql = (
         "SELECT id, technique, title, profile_id, input_json, summary, created_at, "
         "(SELECT COUNT(*) FROM readings r2 WHERE r2.id <= readings.id) AS seq, "
@@ -244,6 +250,9 @@ def list_reading_meta(limit: int = 60, technique: str | None = None, q: str | No
     )
     where: list[str] = []
     params: list[Any] = []
+    if pets_only is not None:
+        where.append("json_type(input_json, '$.pet') = 'object'" if pets_only
+                     else "json_type(input_json, '$.pet') IS NULL")
     if technique:
         where.append("technique=?")
         params.append(technique)
@@ -332,6 +341,20 @@ def list_chat_messages(session_id: int) -> list[dict[str, Any]]:
             "SELECT * FROM chat_messages WHERE session_id=? ORDER BY id ASC", (session_id,)
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def pet_chat_turns(session_id: int) -> dict[int, int | None]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT message_id, reading_id FROM pet_chat_turns JOIN chat_messages ON id=message_id "
+            "WHERE session_id=?", (session_id,))
+        return {row["message_id"]: row["reading_id"] for row in rows}
+
+
+def link_pet_turn(message_id: int, reading_id: int | None) -> None:
+    with connect() as conn:
+        conn.execute("INSERT INTO pet_chat_turns VALUES(?, (SELECT id FROM readings WHERE id=?))",
+                     (message_id, reading_id))
 
 
 def add_chat_message(session_id: int, role: str, content: str) -> dict[str, Any]:

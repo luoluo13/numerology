@@ -1,0 +1,33 @@
+.pet-tabs { margin: 14px 0 20px; }
+.pet-form .row { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.pet-form .pet-observation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pet-observation .select { padding-left: 8px; }
+.pet-form .field { min-width: 0; }
+.pet-form [hidden] { display: none; }
+.pet-form .input { min-width: 0; padding-inline: 9px; }
+.pet-choices {
+  display: flex; padding: 3px; border-radius: 10px;
+  background: rgba(31, 42, 36, .06); gap: 2px;
+}
+.pet-choices label { position: relative; flex: 1; cursor: pointer; }
+.pet-choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pet-choices span { display: block; text-align: center; border-radius: 8px; font-size: 14px; padding: 8px; }
+.pet-choices input:checked + span { background: var(--paper-soft); color: var(--cinnabar-deep); font-weight: 700; box-shadow: var(--shadow-sm); }
+.pet-choices input:focus-visible + span { outline: 2px solid var(--cinnabar-deep); }
+.pet-multi { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+.pet-multi input { accent-color: var(--cinnabar-deep); margin: 0; }
+.pet-now { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pet-now strong { color: var(--cinnabar-deep); font-size: 18px; }
+.pet-now span, .pet-period time, .pet-period small { font-size: 12px; color: var(--ink-3); }
+.pet-track { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; margin-top: 14px; }
+.pet-period {
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 4px; text-align: center;
+  display: flex; flex-direction: column; gap: 4px; background: var(--paper-soft);
+}
+.pet-period b { font-family: var(--font-kai); font-size: 18px; }
+.pet-period.active { background: var(--cinnabar-soft); border-color: var(--cinnabar-deep); color: var(--cinnabar-deep); }
+.pet-patterns summary { cursor: pointer; font-weight: 600; letter-spacing: 1px; }
+@media (max-width: 420px) {
+  .pet-track { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pet-form .input { font-size: 13px; padding-inline: 5px; }
+}

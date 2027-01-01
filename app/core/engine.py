@@ -20,6 +20,9 @@ TECHNIQUE_LABELS = {
 
 
 def calculate(technique: str, payload: dict[str, Any]) -> dict[str, Any]:
+    if "pet" in payload:
+        from . import pets
+        return pets.calculate(technique, payload)
     if technique == "bazi":
         return bazi.calculate(payload)
     if technique == "meihua":
@@ -40,6 +43,8 @@ def calculate(technique: str, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def reading_title(technique: str, payload: dict[str, Any], result: dict[str, Any]) -> str:
+    if result.get("pet"):
+        return f"{result['name']}的{TECHNIQUE_LABELS[technique]} · {result['pet']['label']}"
     if technique == "bazi":
         return f"{result.get('name', '命主')}的八字命盘"
     if technique == "ziwei":
@@ -71,6 +76,9 @@ def _fmt_sections(sections: list[dict[str, Any]]) -> str:
 
 def result_context(result: dict[str, Any]) -> str:
     """将结构化推演结果压缩为给大模型参考的上下文。"""
+    if result.get("pet"):
+        from . import pets
+        return pets.context(result)
     tech = result.get("technique")
     if tech == "bazi":
         pillars = " ".join(f"{p['label']}{p['stem']}{p['branch']}" for p in result.get("pillars", []))

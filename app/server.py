@@ -14,9 +14,10 @@ from starlette.requests import Request
 
 from . import database as db
 from .ai import client as ai_client
-from .ai import prompts
+from .ai import pet_reply, prompts
 from .config import BOOK_META, TECHNIQUES, WEB_DIR
-from .core import bazi, calendar as cal, daliuren, engine, qimen, ziwei
+from .core import bazi, calendar as cal, daliuren, engine, pets, qimen, ziwei
+from .core.pets import chat as pet_chat
 from .knowledge import library
 from .textutil import StreamSanitizer, sanitize_payload, sanitize_text
 
@@ -83,7 +84,7 @@ CHAT_DOMAIN_TERMS = [
 def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, content: str) -> dict[str, Any]:
     """为对话收集命例档案、推演记录与典籍阁资料。"""
     profiles = db.list_profiles()
-    readings = db.list_reading_meta(limit=60)
+    readings = db.list_reading_meta(limit=60, pets_only=False)
     books = list(BOOK_META.keys())
 
     focus_profile = None
@@ -426,7 +427,12 @@ async def reading_calculate(request: Request) -> dict[str, Any]:
     payload = dict(body.get("input") or {})
     profile_id = _check_profile_id(body.get("profile_id"))
     profile = db.get_profile(profile_id) if profile_id else None
-    if technique in ("bazi", "ziwei"):
+    if "pet" in payload:
+        if profile_id:
+            raise HTTPException(400, "宠物不能关联个人档案")
+        if technique not in ("bazi", "ziwei"):
+            raise HTTPException(400, "宠物仅支持八字和紫微斗数")
+    elif technique in ("bazi", "ziwei"):
         if profile:
             for key in ("name", "gender", "birth_datetime", "city"):
                 if not payload.get(key):
@@ -494,7 +500,7 @@ def reading_detail(reading_id: int) -> dict[str, Any]:
     item = db.get_reading(reading_id)
     if not item:
         raise HTTPException(404, "推演记录不存在")
-    return {"item": item}
+    return {"item": pets.restore(item)}
 
 
 @app.delete("/api/readings/{reading_id}")
@@ -510,12 +516,14 @@ async def reading_ai(reading_id: int):
     item = db.get_reading(reading_id)
     if not item:
         raise HTTPException(404, "推演记录不存在")
+    item = pets.restore(item)
     settings = db.get_settings()
     if not ai_client.is_configured(settings):
         raise HTTPException(400, "尚未配置大模型接口，请先在设置中填写接口地址、密钥与模型")
     profile = _fresh_profile(db.get_profile(item["profile_id"])) if item.get("profile_id") else None
     system_prompt = prompts.build_system_prompt(
-        item["technique"], profile, engine.result_context(item["result"]), settings.get("assistant_name", "玄枢")
+        "pet" if item["result"].get("pet") else item["technique"],
+        profile, engine.result_context(item["result"]), settings.get("assistant_name", "玄枢")
     )
     user_prompt = prompts.build_reading_prompt(item["technique"], item["result"])
     messages = [
@@ -527,11 +535,15 @@ async def reading_ai(reading_id: int):
         full = ""
         san = StreamSanitizer()
         try:
-            async for raw in ai_client.chat_stream(settings, messages):
-                clean = san.feed(raw)
-                if clean:
-                    full += clean
-                    yield _sse("delta", {"content": clean})
+            if item["result"].get("pet"):
+                full = await pet_reply.render(settings, messages, item["result"])
+                yield _sse("delta", {"content": full})
+            else:
+                async for raw in ai_client.chat_stream(settings, messages):
+                    clean = san.feed(raw)
+                    if clean:
+                        full += clean
+                        yield _sse("delta", {"content": clean})
             final = sanitize_text(full)
             db.update_reading_ai(reading_id, final)
             yield _sse("done", {"content": final})
@@ -603,7 +615,6 @@ async def chat_send(session_id: int, request: Request):
     if not content:
         raise HTTPException(400, "请输入内容")
     settings = db.get_settings()
-    profile = _fresh_profile(db.get_profile(session["profile_id"])) if session.get("profile_id") else None
     technique = session.get("technique") or "bazi"
 
     user_msg = db.add_chat_message(session_id, "user", content)
@@ -614,10 +625,16 @@ async def chat_send(session_id: int, request: Request):
         db.update_chat_session(session_id, {"title": sanitize_text(title)})
 
     # 为对话补充结构化命盘上下文，并按需读取档案、记录与典籍
-    resources = _collect_chat_resources(profile, technique, content)
+    pet, history = pet_chat.select(session_id, history, technique)
+    profile = _fresh_profile(db.get_profile(session["profile_id"])) if not pet and session.get("profile_id") else None
+    resources = {} if pet else _collect_chat_resources(profile, technique, content)
     focus_profile = resources.get("focus_profile") or profile
     context_text = ""
-    if technique == "bazi" and profile:
+    if pet:
+        technique = "pet"
+        if pet.item:
+            context_text = f"推演记录{pet.item['seq']}，" + engine.result_context(pet.item["result"])
+    elif technique == "bazi" and profile:
         try:
             res = bazi.calculate({
                 "name": profile["name"],
@@ -698,7 +715,7 @@ async def chat_send(session_id: int, request: Request):
     system_prompt = prompts.build_system_prompt(
         technique, profile, context_text, settings.get("assistant_name", "玄枢"), resource_text
     )
-    configured = ai_client.is_configured(settings)
+    configured = ai_client.is_configured(settings) and not (pet and pet.question)
 
     messages = [{"role": "system", "content": system_prompt}]
     for m in history[-14:]:
@@ -708,7 +725,10 @@ async def chat_send(session_id: int, request: Request):
     async def gen() -> AsyncIterator[str]:
         full = ""
         try:
-            if configured:
+            if configured and pet:
+                full = await pet_reply.render(settings, messages, pet.item["result"], content, first=len(history) == 1)
+                yield _sse("delta", {"content": full})
+            elif configured:
                 san = StreamSanitizer()
                 async for raw in ai_client.chat_stream(settings, messages):
                     clean = san.feed(raw)
@@ -718,6 +738,9 @@ async def chat_send(session_id: int, request: Request):
                 full = sanitize_text(full)
                 if not full:
                     raise ai_client.AIError("接口未返回有效内容，请检查模型配置")
+            elif pet:
+                full = pet.question or pet_reply.compose(pet.item["result"], "", content)
+                yield _sse("delta", {"content": full})
             else:
                 full = engine.resource_reply(content, resources, focus_profile, technique)
                 if not full:

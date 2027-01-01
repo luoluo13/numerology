@@ -3,6 +3,7 @@ import {
   ICONS, icon, hydrateIcons, escapeHtml, cleanText, renderMarkdown, toast,
   openModal, closeModal, confirmDialog, fmtTime, fmtFullTime, debounce, TECH_META,
 } from "./ui.js";
+import { mountSubjects } from "./pets.js";
 import { renderResult, renderRecordDetail, techIcon } from "./charts.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -158,6 +159,7 @@ function onRoute() {
   }
   if ((state.route === "workspace" || state.route === "advanced") && params.get("profile")) {
     state.pendingProfileId = Number(params.get("profile"));
+    if (state.currentReading?.result?.pet) state.currentReading = null;
   }
   if (state.route === "chat" && params.get("profile")) {
     state.chat.profileId = Number(params.get("profile"));
@@ -418,8 +420,8 @@ function renderWorkspaceResult() {
   } else {
     const tech = state.technique;
     const meta = TECH_META[tech];
-    const emptySeal = { bazi: "命", meihua: "易", liuyao: "卦", xingming: "名", hepan: "合", daliuren: "壬", ziwei: "微", qimen: "局" }[tech] || "玄";
-    const emptyDesc = {
+    const emptySeal = $("#pet-form") ? $("#form-card [data-subject].active").textContent : { bazi: "命", meihua: "易", liuyao: "卦", xingming: "名", hepan: "合", daliuren: "壬", ziwei: "微", qimen: "局" }[tech] || "玄";
+    const emptyDesc = $("#pet-form") ? "" : {
       bazi: "填写出生信息或从命例档案导入，排定四柱，观五行旺衰与调候喜用。",
       meihua: "写下所问之事，以数字或时间起卦，分明体用互变。",
       liuyao: "静心默念所问之事，投掷三枚铜钱六次，成卦后以纳甲六亲断之。",
@@ -454,6 +456,13 @@ function renderForm() {
   else if (tech === "ziwei") renderZiweiForm(box);
   else if (tech === "qimen") renderQimenForm(box);
   else renderXingmingForm(box);
+  if (tech === "bazi" || tech === "ziwei") {
+    mountSubjects(box, tech, !!state.pendingProfileId, submitReading, () => {
+      state.currentReading = null;
+      state.pendingProfileId = null;
+      renderWorkspaceResult();
+    });
+  }
 }
 
 function renderBaziForm(box) {
@@ -1084,11 +1093,12 @@ function renderQimenForm(box) {
 async function submitReading(technique, payload, profileId) {
   const panel = $("#result-panel");
   const btnId = { bazi: "bazi", meihua: "mh", liuyao: "ly", xingming: "xm", hepan: "hp", daliuren: "lr", ziwei: "zw", qimen: "qm" }[technique] || technique;
-  const submitBtn = $(`#${btnId}-submit`);
+  const submitBtn = payload.pet ? $("#pet-submit") : $(`#${btnId}-submit`);
   if (submitBtn) submitBtn.disabled = true;
   if (panel) panel.innerHTML = `<div class="paper-card empty" style="padding:60px 20px"><span class="spinner"></span><h3>正在推演</h3><p>排布干支，参详五行，请稍候</p></div>`;
   try {
     const res = await api.readings.calculate({ technique, input: payload, profile_id: profileId || null });
+    if (submitBtn && !submitBtn.isConnected) return;
     state.currentReading = res.item;
     renderWorkspaceResult();
     if (state.meta?.stats) state.meta.stats.readings = (state.meta.stats.readings || 0) + 1;
