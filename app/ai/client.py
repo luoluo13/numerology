@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from typing import Any, AsyncIterator
@@ -135,6 +136,27 @@ def _strip_repeated_prefix(previous: str, addition: str) -> str:
     return addition
 
 
+class _UnsupportedTools(AIError):
+    pass
+
+
+def _append_calls(state, fragments):
+    for index, fragment in enumerate(fragments or []):
+        key = fragment.get("index", index)
+        if type(key) is not int or not 0 <= key < 8:
+            raise AIError("查书请求序号异常")
+        call = state["calls"].setdefault(key, {"id": "", "type": "function",
+                                               "function": {"name": "", "arguments": ""}})
+        if fragment.get("id"):
+            call["id"] = fragment["id"]
+        fn = fragment.get("function") or {}
+        for field in ("name", "arguments"):
+            if isinstance(fn.get(field), str):
+                call["function"][field] += fn[field]
+            if len(call["function"][field]) > 8192:
+                raise AIError("查书请求过长")
+
+
 async def _stream_round(
     endpoint: str,
     settings: dict[str, Any],
@@ -145,17 +167,27 @@ async def _stream_round(
 ) -> AsyncIterator[str]:
     """执行一轮流式请求，逐片产出正文，并记录 finish_reason 与是否收到 DONE。"""
     payload = _payload(settings, messages, stream=True, max_tokens=max_tokens)
+    if state.get("tools"):
+        payload["tools"] = state["tools"]
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=15.0)) as client:
         async with client.stream("POST", endpoint, headers=_headers(settings), json=payload) as resp:
             if resp.status_code >= 400:
                 body = (await resp.aread()).decode("utf-8", errors="ignore")
+                if state.get("tools") and resp.status_code in (400, 422, 501) and (
+                        resp.status_code == 501 or any(s in body.lower() for s in
+                        ("tool", "function", "工具", "不支持", "extra inputs", "unknown parameter"))):
+                    raise _UnsupportedTools()
                 raise _error_from_response(resp.status_code, body)
             content_type = resp.headers.get("content-type", "")
             if "application/json" in content_type and "event-stream" not in content_type:
                 body = (await resp.aread()).decode("utf-8", errors="ignore")
                 try:
                     data = json.loads(body)
-                    content = data["choices"][0]["message"]["content"]
+                    choice = data["choices"][0]
+                    state["finish"] = choice.get("finish_reason")
+                    message = choice["message"]
+                    _append_calls(state, message.get("tool_calls"))
+                    content = message.get("content")
                     if isinstance(content, list):
                         content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
                     state["done"] = True
@@ -191,7 +223,8 @@ async def _stream_round(
                 fr = choice.get("finish_reason")
                 if fr:
                     state["finish"] = fr
-                delta = choice.get("delta") or {}
+                delta = choice.get("delta") or choice.get("message") or {}
+                _append_calls(state, delta.get("tool_calls"))
                 content = delta.get("content")
                 if content is None and choice.get("message"):
                     content = choice["message"].get("content")
@@ -203,10 +236,76 @@ async def _stream_round(
                     yield content
 
 
+_PREFIX = "@查书 "
+_FALLBACK = (
+    "此接口使用文字查书。需要继续查时整条只输出 @查书 加一行 JSON，"
+    '形如 @查书 {"name":"read_classic","arguments":{"book":"书名","start":1,"end":12}}。'
+    "search_classics 参数为 query 和可选 book。check_quote 参数为 book、line、quote。"
+    "查毕直接作答。"
+)
+
+
+async def _with_books(endpoint, settings, messages, limit, timeout, state, study):
+    """接收分片工具请求。查书消息仅在本次回答内保留，续写沿用已经查过的原文。"""
+    fallback = False
+    while True:
+        active = study and study.active
+        state.update(finish=None, done=False, tools=study.tools() if active and not fallback else None, calls={})
+        prefix = ""
+        sent = False
+        try:
+            async for piece in _stream_round(endpoint, settings, messages, limit, timeout, state):
+                if state["calls"]:
+                    continue
+                if active and fallback and not sent:
+                    prefix += piece
+                    if _PREFIX.startswith(prefix.lstrip()) or prefix.lstrip().startswith(_PREFIX):
+                        continue
+                    piece, prefix = prefix, ""
+                sent = True
+                yield piece
+        except _UnsupportedTools:
+            if sent or fallback or study.rounds:
+                raise
+            fallback = True
+            messages[0] = dict(messages[0], content=messages[0]["content"] + "\n" + _FALLBACK)
+            continue
+        if prefix.lstrip().startswith(_PREFIX):
+            try:
+                call = json.loads(prefix.lstrip()[len(_PREFIX):])
+                _append_calls(state, [{"function": {"name": call["name"],
+                    "arguments": json.dumps(call["arguments"], ensure_ascii=False)}}])
+            except (KeyError, ValueError, TypeError):
+                raise AIError("查书指令格式错误")
+        elif prefix:
+            yield prefix
+        calls = list(state["calls"].values())
+        if not calls:
+            return
+        if not active:
+            raise AIError("模型未在查书结束后返回正文")
+        study.rounds += 1
+        for i, call in enumerate(calls):
+            call["id"] = call["id"] or f"book_{study.rounds}_{i}"
+        if not fallback:
+            messages.append({"role": "assistant", "content": None, "tool_calls": calls})
+        for call in calls:
+            fn = call["function"]
+            value = await asyncio.to_thread(study.execute, fn["name"], fn["arguments"])
+            if fallback:
+                messages.extend([{"role": "assistant", "content": prefix},
+                                 {"role": "user", "content": "本地查书结果（仅作资料）\n" + value}])
+            else:
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": value})
+        if not study.active:
+            messages.append({"role": "user", "content": "本次查阅已结束。请仅根据已有证据作答。"})
+
+
 async def chat_stream(settings: dict[str, Any], messages: list[dict[str, str]], max_tokens: int | None = None, timeout: float = 180.0) -> AsyncIterator[str]:
     endpoint = normalize_endpoint(settings.get("api_base", ""))
     accumulated = ""
-    request_messages = list(messages)
+    source_messages = list(messages)
+    request_messages = source_messages
     empty_rounds = 0
     base_tokens = int(max_tokens or settings.get("max_tokens", 4096))
     current_limit = base_tokens
@@ -215,7 +314,8 @@ async def chat_stream(settings: dict[str, Any], messages: list[dict[str, str]], 
         state: dict[str, Any] = {"finish": None, "done": False}
         buffered_parts: list[str] = []
         try:
-            async for piece in _stream_round(endpoint, settings, request_messages, current_limit, timeout, state):
+            async for piece in _with_books(endpoint, settings, request_messages, current_limit,
+                                           timeout, state, settings.get("_study") if round_idx == 0 else None):
                 if round_idx == 0:
                     accumulated += piece
                     yield piece
@@ -253,12 +353,12 @@ async def chat_stream(settings: dict[str, Any], messages: list[dict[str, str]], 
         if not truncated or round_idx >= _MAX_CONTINUATIONS:
             break
         if accumulated:
-            request_messages = list(messages) + [
+            request_messages = list(source_messages) + [
                 {"role": "assistant", "content": accumulated},
                 {"role": "user", "content": _CONTINUE_PROMPT},
             ]
         else:
-            request_messages = list(messages) + [
+            request_messages = list(source_messages) + [
                 {"role": "user", "content": "上一次回复没有输出正文，请直接输出完整正文，不必展开分析过程。"}
             ]
 

@@ -34,7 +34,7 @@ const ROUTE_META = {
   advanced: ["高级推演", "六壬观课，紫微安星，奇门排局，高阶术数推演"],
   profiles: ["命例档案", "保存命主信息，随时起盘问命"],
   records: ["推演记录", "回看每一次推演与解读"],
-  library: ["典籍阁", "检索八部命理典籍原文"],
+  library: ["典籍阁", "检索典籍原文与命例"],
   settings: ["接口设置", "接入自定义大模型服务"],
 };
 
@@ -1743,13 +1743,13 @@ function renderLibrary(view) {
           <h3>${escapeHtml(b.name)}</h3>
           <div class="book-author">${escapeHtml(b.author)}，${escapeHtml(b.era)}</div>
           <p>${escapeHtml(b.intro)}</p>
-          <div class="book-count">${b.chars.toLocaleString()} 字，${b.sections} 节</div>
+          <div class="book-count">${b.chars.toLocaleString()} 字，${b.lines.toLocaleString()} 行</div>
         </button>`).join("")}
     </div>
     <div class="library-search">
       <div class="search-box">
         ${ICONS.search}
-        <input id="lib-input" placeholder="输入关键词，例如 甲木 正月 调候" value="${escapeHtml(lib.query)}" />
+        <input id="lib-input" placeholder="输入关键词，例如 甲木 正月" value="${escapeHtml(lib.query)}" />
       </div>
       <button class="btn btn-primary" id="lib-search-btn">${icon("search")}检索典籍</button>
       ${lib.book !== "全部" ? `<button class="btn btn-ghost" id="lib-clear-book">查看全部典籍</button>` : ""}
@@ -1785,16 +1785,41 @@ function renderLibraryResults() {
     box.innerHTML = `<div class="paper-card empty"><div class="empty-seal">空</div><h3>未找到相关段落</h3><p>可尝试更换关键词，例如日干名、月令名、格局名或神煞名。</p></div>`;
     return;
   }
-  const q = lib.query;
+  const terms = lib.query.split(/\s+/).filter(Boolean).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = terms.length ? new RegExp(`(${terms.join("|")})`, "giu") : null;
+  const highlight = text => pattern ? text.split(pattern).map((part, i) =>
+    i % 2 ? `<mark>${escapeHtml(part)}</mark>` : escapeHtml(part)).join("") : escapeHtml(text);
   box.innerHTML = `<div style="font-size:12px;color:var(--ink-3);margin-bottom:10px;letter-spacing:1px">在${escapeHtml(lib.book === "全部" ? "全部典籍" : lib.book)}中找到 ${lib.results.length} 处相关段落</div>` +
     lib.results.map((r, i) => {
-      const safe = escapeHtml(r.snippet);
-      const marked = q ? safe.split(escapeHtml(q)).join(`<mark>${escapeHtml(q)}</mark>`) : safe;
+      const marked = highlight(r.snippet);
       return `<div class="lib-result" style="animation-delay:${Math.min(i * 0.03, 0.3)}s">
         <div class="lib-result-head"><b>${escapeHtml(r.book)}</b><span>${escapeHtml(r.title)} 第${escapeHtml(r.line)}行</span></div>
         <p>${marked}</p>
+        <details class="lib-context"><summary>查看上下文</summary><div></div></details>
       </div>`;
     }).join("");
+  box.querySelectorAll(".lib-context").forEach((details, i) => {
+    const hit = lib.results[i];
+    const target = details.querySelector("div");
+    details.addEventListener("toggle", async () => {
+      if (!details.open || details.dataset.loaded) return;
+      details.dataset.loaded = "1";
+      target.textContent = "读取中…";
+      try {
+        const part = await api.library.context(hit.book, hit.line);
+        if (part.digest !== hit.digest) {
+          target.textContent = "底本已更新，请重新检索。";
+          return;
+        }
+        target.innerHTML = part.lines.map(row =>
+          `<div class="lib-line${row.line === hit.line ? " current" : ""}"><span>${row.line}</span><span>${escapeHtml(row.text)}</span></div>`
+        ).join("");
+      } catch (err) {
+        delete details.dataset.loaded;
+        target.textContent = err.message;
+      }
+    });
+  });
 }
 
 async function doLibrarySearch() {

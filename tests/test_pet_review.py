@@ -55,7 +55,7 @@ class PetFacts(unittest.TestCase):
         dog = engine.calculate("ziwei", sample("dog"))
         cat_text = pet_reply.compose(cat, "亥水为偏印。当前甲子大运，2026年2月交运。")
         self.assertIn("亥藏壬为正印", cat_text)
-        self.assertIn("2026-08-05 04:44:24进入甲戌运", cat_text)
+        self.assertIn("2026-08-05 04:39:24进入甲戌运", cat_text)
         self.assertIn("流年丙午", cat_text)
         self.assertNotIn("偏印", cat_text)
         self.assertNotIn("甲子", cat_text)

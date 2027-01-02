@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import csv
 import math
 from datetime import date, datetime, timedelta
 from functools import lru_cache
+from pathlib import Path
 
 STEMS = "甲乙丙丁戊己庚辛壬癸"
 BRANCHES = "子丑寅卯辰巳午未申酉戌亥"
@@ -195,9 +197,40 @@ def sun_apparent_longitude(jd_tt: float) -> float:
     return (lon - 0.00569 - 0.00478 * math.sin(omega)) % 360
 
 
+@lru_cache(maxsize=1)
+def _term_seconds() -> dict[int, tuple[int, ...]]:
+    """solar_terms.csv 为东八区元旦零时起算的秒数，取最近整秒。
+
+    Skyfield 1.55 读取 JPL DE440s，求地心视太阳在当日真黄道的黄经经过
+    285° 起每隔 15° 的 TT 时刻。1972 至 2026 年按闰秒转 UTC，早期按
+    星历库 ΔT 转 UT1，2027 年起用 delta_t_seconds(year) 估算。
+    https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de440s.bsp
+    """
+    with Path(__file__).with_name("solar_terms.csv").open(encoding="utf-8", newline="") as file:
+        reader = csv.reader(file)
+        if next(reader) != ["年", *(name for name, _ in TERMS)]:
+            raise ValueError("节气表列序错误")
+        result = {}
+        for row in reader:
+            year, *values = map(int, row)
+            if (year in result or len(values) != 24 or not 0 < values[0] < values[-1] < 366 * 86400
+                    or any(not 14 * 86400 < b - a < 16 * 86400 for a, b in zip(values, values[1:]))):
+                raise ValueError(f"{year} 年节气表错误")
+            result[year] = tuple(values)
+        if set(result) != set(range(1899, 2103)):
+            raise ValueError("节气表年份不完整")
+        return result
+
+
 @lru_cache(maxsize=256)
 def solar_terms_of_year(year: int) -> tuple[tuple[str, datetime], ...]:
     """返回指定公历年按日期排序的二十四节气北京时间。"""
+    seconds = _term_seconds().get(year)
+    if seconds is not None:
+        origin = datetime(year, 1, 1)
+        return tuple((name, origin + timedelta(seconds=value))
+                     for (name, _), value in zip(TERMS, seconds))
+    # 项目支持范围外的延伸计算仍采用原有截断级数。
     result: list[tuple[str, datetime]] = []
     dt_seconds = delta_t_seconds(year)
     for idx, (name, target) in enumerate(TERMS):

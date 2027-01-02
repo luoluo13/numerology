@@ -88,7 +88,7 @@ def result_context(result: dict[str, Any]) -> str:
         )
         cycles = "；".join(
             f"{c['gz']} {c['start_age']}岁到{c['end_age']}岁 主{c['ten_god']} {c['start_year']}年起"
-            for c in result.get("luck", {}).get("cycles", [])[:6]
+            for c in result.get("luck", {}).get("cycles", [])
         )
         lines = [
             f"姓名 {result.get('name')} 性别 {result.get('gender')} 出生 {result.get('birth', {}).get('text')}",
@@ -382,10 +382,9 @@ def build_resource_context(resources: dict[str, Any]) -> str:
 
     hits = resources.get("library_hits") or []
     if hits:
-        lines = []
-        for h in hits:
-            lines.append(f"《{h.get('book', '')}》{h.get('title', '')} 第{h.get('line', '未标')}行 {h.get('snippet', '')}")
-        parts.append("典籍阁检索到的相关原文，可据此引用并标明书名：\n" + "\n".join(lines))
+        from ..knowledge.evidence import format_hits
+        parts.append("典籍阁原文。辨明各例条件和评者立场，分开引用不同原句，注明书名和原行。\n" +
+                     format_hits(hits))
 
     return "\n\n".join(parts)
 
@@ -395,7 +394,7 @@ def resource_reply(question: str, resources: dict[str, Any], profile: dict[str, 
     q = (question or "").strip()
     profile_intent = any(k in q for k in ("档案", "命例", "命主资料", "我的资料", "我是谁", "有哪些人"))
     reading_intent = any(k in q for k in ("记录", "上次", "之前", "算过", "推演结果", "卦例", "那次", "最近算", "我的卦"))
-    library_intent = any(k in q for k in (
+    library_intent = any(b in q for b in resources.get("books", [])) or any(k in q for k in (
         "典籍", "古籍", "原文", "书中", "查书", "穷通宝鉴", "滴天髓", "三命通会", "千里命稿",
         "皇极经世", "六壬大全", "奇门遁甲统宗", "遁甲演义", "烟波钓叟歌",
     ))

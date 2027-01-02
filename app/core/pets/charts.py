@@ -39,8 +39,8 @@ def four_pillars(name: str, time: Timeline):
         cycles.append(dict(**period, index=n + 1, gz=stem + branch, stem=stem, branch=branch,
                            stem_element=se, branch_element=be, nayin=bazi.nayin_of(stem + branch),
                            ten_god=bazi.ten_god(dm, stem), hidden=hidden_gods(dm, branch),
-                           stem_support=se in fav["elements"], branch_support=be in fav["elements"],
-                           favorable=be in fav["primary"] or (se in fav["elements"] and be not in fav["avoid"])))
+                           **bazi.luck_support(se, be, fav["elements"], fav["avoid"],
+                                               flow_branch=branch if fav["water_flow"] else "")))
     result["luck"] = dict(direction=luck["direction"], boundary=luck["boundary"],
                           start_at=first_at.isoformat(" "), start_date=first_at.strftime("%Y年%m月%d日 %H:%M:%S"),
                           cycles=cycles, current_cycle=next((c for c in cycles if c["active"]), None))

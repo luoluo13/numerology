@@ -339,13 +339,13 @@ function renderHepanVisual(r) {
 
   const palacePoints = (palace.points || []).slice(0, 5).map((x) => `<p class="hp-note">${escapeHtml(x)}</p>`).join("");
   const cycleChip = (p, c) => c
-    ? `<span class="chip ${c.favorable ? "jade" : "red"}">${escapeHtml(p.name || "")} ${escapeHtml(c.gz || "")} ${c.favorable ? "与喜用合" : "与喜用违"}</span>`
+    ? `<span class="chip ${c.favorable == null ? "" : c.favorable ? "jade" : "red"}">${escapeHtml(p.name || "")} ${escapeHtml(c.gz || "")} ${escapeHtml(c.support_label || (c.favorable ? "与喜用合" : "与喜用违"))}</span>`
     : `<span class="chip">${escapeHtml(p.name || "")} 尚未起运</span>`;
   const yearsHtml = (fortune.a_years || []).map((y, i) => {
     const yb = (fortune.b_years || [])[i] || {};
     const bCount = yb.fav_count ?? 0;
-    const bothFav = y.fav_count >= 1 && bCount >= 1;
-    const bothBad = y.fav_count === 0 && bCount === 0;
+    const bothFav = y.favorable === true && yb.favorable === true;
+    const bothBad = y.favorable === false && yb.favorable === false;
     const cls = bothFav ? "jade" : bothBad ? "red" : "";
     return `<span class="chip ${cls}">${y.year} ${escapeHtml(y.gz || "")} 甲主${y.fav_count}喜 乙主${bCount}喜</span>`;
   }).join("");

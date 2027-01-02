@@ -2,13 +2,13 @@
 import re
 from functools import lru_cache
 
-from ..knowledge.library import load_books
+from ..knowledge.corpus import source_text
 from . import calendar as cal
 
 
 @lru_cache(maxsize=1)
-def _cases():
-    rows = load_books().get("滴天髓", "").splitlines()
+def _cases(text: str):
+    rows = text.splitlines()
     pair = re.compile(r"[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]")
     result = {}
     for i, text in enumerate(rows[:-4]):
@@ -52,6 +52,13 @@ def _cases():
     return result
 
 
+def water_flow(fp):
+    return (cal.STEM_ELEMENTS[fp["day"]["stem"]] == "水"
+            and cal.BRANCH_ELEMENTS[fp["month"]["branch"]] == "水"
+            and all(cal.BRANCH_ELEMENTS[fp[k]["branch"]] in "金水"
+                    for k in ("year", "month", "day", "hour")))
+
+
 def resolve(fp, scores, support, fuyi, climate, hidden, *, use_cases=True):
     keys = ("year","month","day","hour")
     gz = tuple(fp[k]["gz"] for k in keys)
@@ -61,12 +68,11 @@ def resolve(fp, scores, support, fuyi, climate, hidden, *, use_cases=True):
     output = cycle[(cycle.index(dm) + 1) % 5]
     roots = [h for g in gz for h,_ in hidden[g[1]]]
     exposed = [gz[i][0] for i in (0,1,3)]
-    ref = _cases().get(gz, []) if use_cases else []
+    ref = _cases(source_text("滴天髓")).get(gz, []) if use_cases else []
     main = [e for e in climate if e in fuyi] or list(fuyi)
     reason = "调候与扶抑交集" if any(e in fuyi for e in climate) else "扶抑取用，调候另列"
     disease, remedy = [], []
-    if dm == "水" and month == "水" and all(e in "金水" for e in
-            (cal.BRANCH_ELEMENTS[cal.BRANCHES.index(g[1])] for g in gz)):
+    if water_flow(fp):
         main, disease, reason = ["水","金"], ["火","土"], "水得令、支全金水，顺其流"
     elif dm == "金" and month == "水" and scores["水"] > scores["金"] and "土" in fuyi:
         main, reason = ["土"], "金水食伤泄重，印土扶身，暖局另看"

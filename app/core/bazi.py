@@ -251,6 +251,31 @@ def _compute_shensha(pillars: dict, day_stem: str) -> list[dict[str, str]]:
     return found
 
 
+def luck_support(stem: str, branch: str, elements, avoid, *, flow_branch: str = "") -> dict[str, Any]:
+    """分别看运干、支本气。喜忌同见或均未命中时，不单凭五行判顺逆。"""
+    stem_support, branch_support = stem in elements, branch in elements
+    supported = stem_support or branch_support
+    opposed = stem in avoid or branch in avoid
+    favorable = supported if supported != opposed else None
+    # 《滴天髓》水旺顺流例。运干虽见水，忌土运支无壬癸根，仍逆其势。
+    if (flow_branch and stem == "水" and stem_support and branch == "土" and branch in avoid
+            and not any(h in "壬癸" for h, _ in HIDDEN_STEMS[flow_branch])):
+        label, favorable = "运干水不通根，运支忌土逆势", False
+    elif supported and opposed:
+        label = "喜忌并见"
+    elif supported:
+        label = "与喜用相合"
+    elif opposed:
+        label = "与喜用相违"
+    else:
+        label = "干支均未列入喜忌"
+    return {
+        "stem_support": stem_support, "branch_support": branch_support,
+        "favorable": favorable,
+        "support_label": label,
+    }
+
+
 def calculate(payload: dict[str, Any], *, use_cases: bool = True) -> dict[str, Any]:
     name = (payload.get("name") or "命主").strip()
     gender = payload.get("gender") or "男"
@@ -435,6 +460,7 @@ def calculate(payload: dict[str, Any], *, use_cases: bool = True) -> dict[str, A
     start_age = whole + rem/3
     start_years = int(whole)
     start_months, start_days = divmod(int(rem*120), 30)
+    water_flow = yongshen.water_flow(fp)
     cycles = []
     step = 1 if forward else -1
     for i in range(1, 11):
@@ -461,12 +487,8 @@ def calculate(payload: dict[str, Any], *, use_cases: bool = True) -> dict[str, A
             "start_at": begin.isoformat(" "),
             "end_at": end.isoformat(" "),
             "end_year": cyc_start_year + 9,
-            "stem_support": cal.STEM_ELEMENTS[idx % 10] in favorable_elements,
-            "branch_support": cal.BRANCH_ELEMENTS[idx % 12] in favorable_elements,
-            "favorable": (cal.BRANCH_ELEMENTS[idx % 12] in primary_elements or
-                          (cal.STEM_ELEMENTS[idx % 10] in favorable_elements and
-                           cal.BRANCH_ELEMENTS[idx % 12] not in avoid_elements)),
-
+            **luck_support(cal.STEM_ELEMENTS[idx % 10], cal.BRANCH_ELEMENTS[idx % 12],
+                           favorable_elements, avoid_elements, flow_branch=branch if water_flow else ""),
         })
 
     now = _parse_dt(payload["as_of"]) if payload.get("as_of") else datetime.now()
@@ -570,7 +592,7 @@ def calculate(payload: dict[str, Any], *, use_cases: bool = True) -> dict[str, A
     if current_cycle:
         luck_text += (
             f"当前流年为{current_year_gz}年，正行{current_cycle['gz']}大运，大运天干主{current_cycle['ten_god']}，"
-            f"干支五行属{current_cycle['stem_element']}、{current_cycle['branch_element']}，{'与取用相合，宜顺势进取' if current_cycle['favorable'] else '与取用相违，宜稳中求进'}。"
+            f"干支五行属{current_cycle['stem_element']}、{current_cycle['branch_element']}，{current_cycle['support_label']}。"
         )
     sections.append({"title": "大运走势", "content": luck_text})
 
@@ -620,6 +642,7 @@ def calculate(payload: dict[str, Any], *, use_cases: bool = True) -> dict[str, A
         },
         "favorable": {
             "elements": favorable_elements,
+            "water_flow": water_flow,
             "primary": primary_elements,
             "secondary": secondary_elements,
             "fuyi_elements": fuyi_elements,

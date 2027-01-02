@@ -5,138 +5,30 @@ from functools import lru_cache
 from typing import Any
 
 from ..config import BOOK_FILES, BOOK_META
-
-_PUNCT_END = "。！？；：，、）)】》”’…"
-_HEADING_RE = re.compile(
-    r"^(?:三[春夏秋冬][甲乙丙丁戊己庚辛壬癸][木火土金水]?|"
-    r"(?:正|二|三|四|五|六|七|八|九|十|十一|十二)月[甲乙丙丁戊己庚辛壬癸][木火土金水]?|"
-    r"论[木火土金水]|论[甲乙丙丁戊己庚辛壬癸][木火土金水]?|"
-    r"三[春夏秋冬][甲乙丙丁戊己庚辛壬癸][木火土金水]总论)[：:]?$"
-)
+from .corpus import _HEADING_RE, corpus, source_text
+from .retrieval import LINE, monthly_hits, research
 
 
-@lru_cache(maxsize=1)
 def load_books() -> dict[str, str]:
-    books: dict[str, str] = {}
-    for name, path in BOOK_FILES.items():
-        if path.exists():
-            text = path.read_text(encoding="utf-8-sig", errors="ignore")
-            text = text.replace("\u3000", " ").replace("\ufeff", "")
-            books[name] = text
-    return books
+    return {name: source_text(name) for name, path in BOOK_FILES.items() if path.exists()}
 
 
 _FOUR_STEMS_RE = re.compile(r"^[甲乙丙丁戊己庚辛壬癸]{4}$")
 _FOUR_BRANCHES_RE = re.compile(r"^[子丑寅卯辰巳午未申酉戌亥]{4}$")
 
 
-def _is_heading(line: str) -> bool:
-    if not line or len(line) > 18:
-        return False
-    if line[-1] in _PUNCT_END:
-        return False
-    if line.startswith(("〈", "（", "(", "http", "原文", "阐微", "录文")):
-        return False
-    if "时日月年" in line or _FOUR_STEMS_RE.match(line) or _FOUR_BRANCHES_RE.match(line):
-        return False
-    return True
-
-
-@lru_cache(maxsize=1)
-def _chunks() -> list[dict[str, Any]]:
-    chunks: list[dict[str, Any]] = []
-    for book, text in load_books().items():
-        title = book
-        buf: list[str] = []
-        buf_len = 0
-
-        numbers = []
-        title_line = 0
-
-        def flush() -> None:
-            nonlocal buf, buf_len
-            if not buf:
-                return
-            content = "\n".join(buf).strip()
-            chunks.append({"book": book, "title": title, "content": content,
-                           "numbers": numbers.copy(), "title_line": title_line})
-            numbers.clear()
-            buf = []
-            buf_len = 0
-
-        skip_table = False
-        for number, raw in enumerate(text.splitlines(), 1):
-            line = raw.strip()
-            if not line:
-                continue
-            if "时日月年" in line:
-                skip_table = True
-                continue
-            if skip_table:
-                if _FOUR_STEMS_RE.match(line) or _FOUR_BRANCHES_RE.match(line):
-                    continue
-                skip_table = False
-            if _is_heading(line) and buf_len > 0:
-                # 若当前缓冲已经很长，或者该短行明显是新标题，则开新段
-                if buf_len > 120 or len(line) <= 14:
-                    flush()
-                    title, title_line = line, number
-                    continue
-            if _is_heading(line) and buf_len == 0:
-                title, title_line = line, number
-                continue
-            numbers.append(number)
-            buf.append(line)
-            buf_len += len(line)
-            if buf_len > 1200:
-                flush()
-        flush()
-    return chunks
-
-
 def list_books() -> list[dict[str, Any]]:
-    books = load_books()
-    result = []
-    for name, meta in BOOK_META.items():
-        text = books.get(name, "")
-        result.append({
-            "name": name,
-            **meta,
-            "chars": len(text),
-            "sections": sum(1 for c in _chunks() if c["book"] == name),
-        })
-    return result
+    catalog = corpus.catalog()
+    return [dict(name=name, **BOOK_META[name], **catalog[name]) for name in BOOK_FILES]
 
 
 def search(query: str, book: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
     query = (query or "").strip()
     if not query:
         return []
-    results: list[dict[str, Any]] = []
-    for idx, chunk in enumerate(_chunks()):
-        if book and book != "全部" and chunk["book"] != book:
-            continue
-        content = chunk["content"]
-        title = chunk["title"]
-        pos = content.find(query)
-        if pos < 0 and query not in title:
-            continue
-        offset = content.count("\n", 0, max(0, pos))
-        number = chunk["numbers"][offset]
-        snippet = content.splitlines()[offset]
-        if pos < 0:
-            snippet = title + "\n" + snippet
-            number = chunk["title_line"] or number
-        results.append({
-            "id": idx,
-            "book": chunk["book"],
-            "title": title,
-            "snippet": snippet,
-            "position": max(0, pos), "line": number,
-        })
-        if len(results) >= limit:
-            break
-    return results
+    if book == "康熙字典选字" or "康熙字典" in query or LINE.search(query) or any(ch in query for ch in "《“「？?"):
+        return research(query, book=book, limit=limit)
+    return corpus.search(query, book, limit) or research(query, book=book, limit=limit)
 
 
 # ---------- 穷通宝鉴调候条目 ----------
@@ -154,7 +46,7 @@ _MONTH_SPANS = {
     "庚": "772:785 787:803 805:816 818:822 824:829 830:845 847:850 852:866 868:881 883:894 896:909 911:921",
     "辛": "924:934 936:958 960:964 966:975 977:986 988:997 999:1009 1011:1031 1033:1049 1051:1055 1057:1061 1063:1076",
     "壬": "1090:1101 1103:1108 1110:1120 1122:1137 1139:1149 1151:1154 1156:1169 1171:1187 1189:1201 1203:1214 1216:1229 1231:1238",
-    "癸": "1241:1246 1248:1260 1262:1279 1281:1283 1284:1288 1289:1297 1299:1310 1312:1320 1322:1333 1335:1347 1349:1354 1356:1370",
+    "癸": "1241:1246 1248:1260 1262:1279 1281:1283 1284:1288 1289:1297 1299:1310 1312:1320 1322:1333 1335:1347 1349:1354 1356:1363",
 }
 
 
@@ -179,21 +71,21 @@ def _month_parts(number, line, month):
 
 
 @lru_cache(maxsize=1)
-def _qiongtong_index():
+def _qiongtong_index(text: str):
     rows = {}
     heading, head_line = "", 0
-    for n, raw in enumerate(load_books().get("穷通宝鉴", "").splitlines(), 1):
+    for n, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
-        if _HEADING_RE.match(line) or n in (471, 536, 656):
+        if _HEADING_RE.match(line):
             heading, head_line = line.rstrip("：:"), n
-        elif line and "时日月年" not in line and not (_FOUR_STEMS_RE.match(line) or _FOUR_BRANCHES_RE.match(line)):
+        elif line and not line.startswith("录文来源") and "时日月年" not in line and not (_FOUR_STEMS_RE.match(line) or _FOUR_BRANCHES_RE.match(line)):
             rows[n] = (heading, head_line, line)
     return rows
 
 
 def qiongtong_lookup(day_stem: str, month_name: str) -> dict[str, Any]:
     month = _MONTH_NAMES.index(month_name) + 1
-    rows = _qiongtong_index()
+    rows = _qiongtong_index(source_text("穷通宝鉴"))
     passages = []
     for span in _MONTH_SPANS[day_stem].split()[month - 1].split(","):
         bounds = [int(n) for n in span.split(":")]
@@ -203,6 +95,12 @@ def qiongtong_lookup(day_stem: str, month_name: str) -> dict[str, Any]:
             heading, line_no, line = rows[n]
             for text in _month_parts(n, line, month):
                 passages.append(dict(line=n, title=heading, heading_line=line_no, text=text))
-    return {"title": passages[0]["title"] if passages else "", "source": "穷通宝鉴",
+    title = passages[0]["title"] if passages else ""
+    if day_stem == "丁":
+        if month in (8, 9):
+            title = "八九月丁火"
+        elif month == 12:
+            title = "三冬丁火"
+    return {"title": title, "source": "穷通宝鉴",
             "month": month_name, "day_stem": day_stem, "passages": passages,
             "lines": sorted({p["line"] for p in passages}), "paragraphs": [p["text"] for p in passages]}

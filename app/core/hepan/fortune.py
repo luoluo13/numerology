@@ -23,8 +23,10 @@ def _year_info(person: dict[str, Any], year: int) -> dict[str, Any]:
     stem_el = cal.STEM_ELEMENTS[stem_idx]
     branch_el = cal.BRANCH_ELEMENTS[branch_idx]
     fav = _fav_set(person)
+    support = bazi.luck_support(stem_el, branch_el, fav, person.get("favorable", {}).get("avoid") or [])
     day_stem = person.get("day_master", {}).get("stem", "")
     return {
+        **support,
         "year": year,
         "gz": gz,
         "ten_god": bazi.ten_god(day_stem, gz[0]) if day_stem else "",
@@ -55,21 +57,22 @@ def analyze(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
         if not cycle:
             points.append(f"{person['name']}当前尚未进入首步大运，以原局与流年为主")
             return
-        delta = 7 if cycle.get("favorable") else -7
-        score += delta
-        state = "与喜用相合" if cycle.get("favorable") else "与喜用相违"
+        state = cycle["support_label"]
         points.append(
             f"{person['name']}正行{cycle.get('gz', '')}大运，主{cycle.get('ten_god', '')}，"
-            f"运干属{cycle.get('stem_element', '')}，{state}"
+            f"运干属{cycle['stem_element']}，运支属{cycle['branch_element']}，{state}"
         )
-        if cycle.get("favorable"):
+        if cycle["favorable"] is None:
+            return
+        score += 7 if cycle["favorable"] else -7
+        if cycle["favorable"]:
             highlights.append(f"{person['name']}当前大运{cycle.get('gz', '')}与喜用相合，个人状态与外部机会较易同步向上")
         else:
             cautions.append(f"{person['name']}当前大运{cycle.get('gz', '')}与喜用相违，宜稳中求进，避免在节奏不一致时强推重大决定")
 
     cycle_adj(a, cycle_a)
     cycle_adj(b, cycle_b)
-    if cycle_a and cycle_b:
+    if cycle_a and cycle_b and None not in (cycle_a.get("favorable"), cycle_b.get("favorable")):
         if cycle_a.get("favorable") and cycle_b.get("favorable"):
             score += 4
             highlights.append("双方当前大运同向走喜，人生节奏较易同频，适合共同推进长期计划")
@@ -79,30 +82,22 @@ def analyze(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
         else:
             points.append("双方当前大运一喜一违，节奏并不同步，重大安排宜多商量先后次序")
 
-    year_adj = 0.0
     for person, info in ((a, years_a[0]), (b, years_b[0])):
-        adj = (info["fav_count"] - 1) * 5
-        year_adj += adj
-        state = "较为顺遂" if info["fav_count"] == 2 else "平稳有起伏" if info["fav_count"] == 1 else "压力偏大"
+        if info["favorable"] is not None:
+            score += 5 if info["favorable"] else -5
         points.append(
             f"{info['year']}年流年{info['gz']}，对{person['name']}而言属{info['ten_god']}，"
-            f"流年五行{info['stem_element']}与{info['branch_element']}，整体{state}"
+            f"流年五行{info['stem_element']}与{info['branch_element']}，{info['support_label']}"
         )
-    score += year_adj
-    if years_a[0]["fav_count"] == 2 and years_b[0]["fav_count"] == 2:
+    annual = (years_a[0]["favorable"], years_b[0]["favorable"])
+    if annual == (True, True):
         score += 3
         highlights.append(f"{current_year}年流年对双方均较友好，适合共同安排重要事项")
-    elif years_a[0]["fav_count"] == 0 and years_b[0]["fav_count"] == 0:
+    elif annual == (False, False):
         score -= 3
         cautions.append(f"{current_year}年流年对双方均偏压力，宜降低预期，把重点放在健康、沟通与稳定现金流")
-    elif years_a[0]["fav_count"] != years_b[0]["fav_count"]:
-        counts = {years_a[0]["fav_count"], years_b[0]["fav_count"]}
-        if counts == {2, 1}:
-            points.append(f"{current_year}年流年对一方较为顺遂，另一方平稳有起伏，双方需体谅彼此状态差异")
-        elif counts == {1, 0}:
-            points.append(f"{current_year}年流年对一方平稳有起伏，另一方压力偏大，双方需体谅彼此状态差异")
-        else:
-            points.append(f"{current_year}年流年双方状态存在差异，宜多沟通彼此节奏")
+    elif annual[0] != annual[1]:
+        points.append(f"{current_year}年流年双方状态存在差异，宜多沟通彼此节奏")
 
     if cycle_a and cycle_a.get("stem_element") in _fav_set(b):
         score += 2

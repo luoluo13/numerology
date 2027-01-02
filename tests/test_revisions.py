@@ -99,6 +99,45 @@ class Revisions(unittest.TestCase):
         self.assertIn('金',birth('1971-02-20 14:00')['favorable']['avoid'])
         self.assertEqual(birth('2008-01-01 10:00')['favorable']['primary'],['土'])
 
+    def test_cycle_support(self):
+        def cycle(date):
+            return bazi.calculate(dict(birth_datetime=date, gender="女",
+                                       as_of="2024-08-01 09:00"))["luck"]["current_cycle"]
+
+        secondary = cycle("1990-03-13 10:00")
+        self.assertTrue(secondary["branch_support"])
+        self.assertTrue(secondary["favorable"])
+        neutral = cycle("1990-01-29 10:00")
+        self.assertIsNone(neutral["favorable"])
+        self.assertNotIn("相违", neutral["support_label"])
+        for stem, branch in (("金", "火"), ("火", "金")):
+            mixed = bazi.luck_support(stem, branch, ["金"], ["火"])
+            self.assertEqual(mixed["support_label"], "喜忌并见")
+            self.assertIsNone(mixed["favorable"])
+
+    def test_hepan_mixed_cycle(self):
+        from app.core.hepan import fortune
+
+        # 甲辰年干木支土，不在双方喜忌中。壬午运一喜一忌。
+        person = dict(name="甲", current_year={"year": 2024},
+                      favorable={"elements": ["水"], "avoid": ["火"]})
+        other = dict(name="乙", current_year={"year": 2024},
+                     favorable={"elements": ["金"], "avoid": ["火"]})
+        cycle = dict(stem_element="水", branch_element="火", gz="壬午",
+                     **bazi.luck_support("水", "火", ["水"], ["火"]))
+        report = fortune.analyze(dict(person, current_cycle=cycle), other)
+        self.assertIn("喜忌并见", report["summary"])
+        self.assertEqual(report["score"], fortune.analyze(person, other)["score"])
+        self.assertIsNone(report["a_years"][0]["favorable"])
+
+    def test_solar_term_boundary(self):
+        spring = cal.lichun(2024)
+        self.assertEqual(spring, datetime(2024, 2, 4, 16, 27, 8))
+        for dt, year, month in [(spring - timedelta(seconds=1), "癸卯", "乙丑"),
+                                (spring, "甲辰", "丙寅")]:
+            fp = cal.get_four_pillars(dt)
+            self.assertEqual((fp["year"]["gz"], fp["month"]["gz"]), (year, month))
+
     def test_start(self):
         def run(when):
             return birth('1990-01-03 12:00',as_of=when)['luck']

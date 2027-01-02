@@ -130,6 +130,7 @@ export const api = {
   },
   library: {
     books: () => request("/api/library/books"),
+    context: (book, line) => request(`/api/library/context?${new URLSearchParams({ book, line })}`),
     search: (q, book) => {
       const params = new URLSearchParams({ q });
       if (book && book !== "全部") params.set("book", book);

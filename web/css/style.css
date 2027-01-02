@@ -982,6 +982,13 @@ a { color: var(--cinnabar); text-decoration: none; }
 .lib-result-head b { font-size: 13px; color: var(--cinnabar-deep); letter-spacing: 1px; }
 .lib-result-head span { font-size: 11px; color: var(--ink-3); }
 .lib-result p { margin: 0; font-size: 13px; line-height: 1.9; color: var(--ink-2); }
+.lib-context { margin-top: 8px; font-size: 13px; color: var(--ink-2); }
+.lib-context summary { cursor: pointer; color: var(--cinnabar-deep); width: fit-content; }
+.lib-context[open] summary { margin-bottom: 8px; }
+.lib-line { display: grid; grid-template-columns: 4em minmax(0, 1fr); line-height: 1.9; }
+.lib-line span:first-child { color: var(--ink-3); font-variant-numeric: tabular-nums; user-select: none; }
+.lib-line span:last-child, .lib-result p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-line.current { background: rgba(180, 67, 47, 0.08); color: var(--cinnabar-deep); }
 .lib-result mark { background: rgba(180, 67, 47, 0.18); color: var(--cinnabar-deep); padding: 0 2px; border-radius: 3px; }
 
 /* ---------- Settings ---------- */

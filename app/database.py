@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS chat_subjects (
+    message_id INTEGER PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+    binding INTEGER,
+    profile_id INTEGER REFERENCES profiles(id) ON DELETE CASCADE,
+    reading_id INTEGER REFERENCES readings(id) ON DELETE CASCADE,
+    technique TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS pet_chat_turns (
     message_id INTEGER PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
     reading_id INTEGER REFERENCES readings(id) ON DELETE SET NULL
@@ -341,6 +349,20 @@ def list_chat_messages(session_id: int) -> list[dict[str, Any]]:
             "SELECT * FROM chat_messages WHERE session_id=? ORDER BY id ASC", (session_id,)
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def chat_subjects(session_id: int) -> dict[int, tuple]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT s.* FROM chat_subjects s JOIN chat_messages m ON m.id=s.message_id "
+            "WHERE m.session_id=?", (session_id,))
+        return {r["message_id"]: (r["binding"], r["profile_id"], r["reading_id"], r["technique"])
+                for r in rows}
+
+
+def link_chat_subject(message_id: int, subject: tuple) -> None:
+    with connect() as conn:
+        conn.execute("INSERT INTO chat_subjects VALUES (?,?,?,?,?)", (message_id, *subject))
 
 
 def pet_chat_turns(session_id: int) -> dict[int, int | None]:

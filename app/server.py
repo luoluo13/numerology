@@ -11,15 +11,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import Request
+from starlette.concurrency import run_in_threadpool
 
 from . import database as db
 from .ai import client as ai_client
-from .ai import pet_reply, prompts
+from .ai import pet_reply, prompts, study
+from .ai.citations import grounded_stream
+from .ai.synthesis import requested_year
 from .config import BOOK_META, TECHNIQUES, WEB_DIR
 from .core import bazi, calendar as cal, daliuren, engine, pets, qimen, ziwei
 from .core.pets import chat as pet_chat
 from .knowledge import library
-from .textutil import StreamSanitizer, sanitize_payload, sanitize_text
+from .textutil import sanitize_payload, sanitize_text
 
 
 @asynccontextmanager
@@ -64,61 +67,23 @@ def _check_profile_id(value: Any) -> int | None:
     return profile_id
 
 
-CHAT_DOMAIN_TERMS = [
-    "调候", "用神", "喜用", "忌神", "旺衰", "身旺", "身弱", "五行", "十神", "正官", "七杀",
-    "正财", "偏财", "食神", "伤官", "正印", "偏印", "比肩", "劫财", "大运", "流年", "事业",
-    "财运", "婚姻", "感情", "健康", "性格", "学业", "考试", "父母", "子女", "贵人", "桃花",
-    "驿马", "华盖", "羊刃", "文昌", "纳音", "格局", "日主", "月令", "藏干", "三才", "五格",
-    "姓名", "体用", "卦象", "本卦", "变卦", "动爻", "世应", "六亲", "六神",
-    "合盘", "合婚", "夫妻宫", "配偶宫", "配偶星", "日支",
-    "六壬", "月将", "天地盘", "四课", "三传", "发用", "课体", "天将", "贵人", "空亡", "遁干", "涉害", "昴星",
-    "紫微", "紫微斗数", "命宫", "身宫", "五行局", "四化", "化禄", "化权", "化科", "化忌", "三方四正",
-    "十二宫", "大限", "小限", "流年", "庙旺", "落陷", "星系", "格局", "命主", "身主", "夫妻宫", "官禄宫", "财帛宫",
-    "奇门", "奇门遁甲", "烟波钓叟歌", "奇门遁甲统宗", "遁甲演义", "值符", "值使", "九星", "八门", "八神",
-    "天盘", "地盘", "旬首", "定局", "阳遁", "阴遁", "超神", "接气", "置闰", "拆补", "三奇", "六仪",
-    "天蓬", "天芮", "天冲", "天辅", "天禽", "天心", "天柱", "天任", "天英",
-    "休门", "生门", "伤门", "杜门", "景门", "死门", "惊门", "开门", "青龙返首", "飞鸟跌穴", "三奇得使", "玉女守门",
-]
-
-
-def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, content: str) -> dict[str, Any]:
+def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, content: str,
+                            previous: tuple | None = None) -> dict[str, Any]:
     """为对话收集命例档案、推演记录与典籍阁资料。"""
     profiles = db.list_profiles()
     readings = db.list_reading_meta(limit=60, pets_only=False)
     books = list(BOOK_META.keys())
 
-    focus_profile = None
-    for p in profiles:
-        name = (p.get("name") or "").strip()
-        if len(name) >= 2 and name in content:
-            focus_profile = p
-            break
-    if not focus_profile:
-        pm = re.search(r"档案\s*(\d{1,4})", content)
-        if pm:
-            focus_profile = db.get_profile_by_number(int(pm.group(1)))
-    if not focus_profile:
-        focus_profile = profile
-    if not focus_profile and len(profiles) == 1 and (
-        technique in ("bazi", "ziwei") or any(k in content for k in ("我的", "命盘", "档案", "八字", "命主"))
-    ):
+    pm = re.search(r"档案\s*(\d{1,4})", content)
+    matches = [p for p in profiles if len(p.get("name", "").strip()) >= 2 and p["name"] in content]
+    named_profile = db.get_profile_by_number(int(pm[1])) if pm else (matches[0] if matches else None)
+    focus_profile = named_profile if pm or matches else profile
+    explicit = bool(pm or matches or re.search(r"我的|我自己|本人|切回|换人|重新|另一个", content))
+    if previous and not explicit and previous[1]:
+        focus_profile = db.get_profile(previous[1])
+    if not focus_profile and not pm and len(profiles) == 1 and any(
+            k in content for k in ("我的", "命盘", "档案", "命主")):
         focus_profile = profiles[0]
-
-    focus_bazi = None
-    focus_bazi_context = ""
-    if focus_profile:
-        try:
-            focus_bazi = bazi.calculate({
-                "name": focus_profile["name"],
-                "gender": focus_profile["gender"],
-                "birth_datetime": focus_profile["birth_datetime"],
-                "calendar": "公历",
-                "city": focus_profile.get("city", ""),
-            })
-            focus_bazi_context = engine.result_context(focus_bazi)
-        except Exception:
-            focus_bazi = None
-            focus_bazi_context = ""
 
     focus_readings: list[dict[str, Any]] = []
     seen_readings: set[int] = set()
@@ -128,11 +93,13 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
             return
         seen_readings.add(item["id"])
         full = db.get_reading(item["id"]) if "result" not in item else item
-        if not full:
+        if not full or full.get("result", {}).get("pet"):
             return
         ctx = engine.result_context(full.get("result") or {})
         focus_readings.append({
             "id": full["id"],
+            "profile_id": full.get("profile_id"),
+            "result": full["result"],
             "seq": full.get("seq") or item.get("seq") or 0,
             "technique": full.get("technique", ""),
             "title": full.get("title", ""),
@@ -148,19 +115,19 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
     tech_hint = None
     if any(k in content for k in ("奇门", "遁甲", "值符", "值使", "九星", "八门", "八神", "阳遁", "阴遁", "超神", "接气", "置闰", "拆补")):
         tech_hint = "qimen"
-    elif any(k in content for k in ("紫微", "命宫", "身宫", "四化", "三方四正", "大限", "流年命宫")):
+    elif any(k in content for k in ("紫微", "命宫", "身宫", "四化", "三方四正", "大限", "流年命宫", "官禄宫", "化忌", "化科", "化权", "化禄")):
         tech_hint = "ziwei"
     elif any(k in content for k in ("六壬", "四课", "三传", "月将", "课体")):
         tech_hint = "daliuren"
     elif any(k in content for k in ("梅花", "起卦", "梅花易数")):
         tech_hint = "meihua"
-    elif any(k in content for k in ("六爻", "摇卦", "铜钱")):
+    elif any(k in content for k in ("六爻", "摇卦", "铜钱", "增删卜易")):
         tech_hint = "liuyao"
-    elif any(k in content for k in ("姓名五格", "五格")):
+    elif any(k in content for k in ("姓名五格", "五格", "康熙字典")):
         tech_hint = "xingming"
     elif any(k in content for k in ("合盘", "合婚", "配对", "双人合", "两人合")):
         tech_hint = "hepan"
-    elif any(k in content for k in ("八字", "命盘", "四柱", "大运")):
+    elif any(k in content for k in ("八字", "四柱", "大运", "滴天髓", "三命通会", "千里命稿", "穷通宝鉴")):
         tech_hint = "bazi"
 
     wants_record = any(k in content for k in (
@@ -172,7 +139,11 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
         inp = reading.get("input") or {}
         return profile_id in (inp.get("profile_a_id"), inp.get("profile_b_id"))
 
-    if wants_record or tech_hint:
+    numbered = bool(re.search(r"(?:记录|编号|#)\s*\d+|第\s*\d+\s*(?:条|个)?(?:记录|推演|卦例)", content))
+    if (previous and previous[2] and not explicit and not numbered and not wants_record
+            and (not tech_hint or tech_hint == previous[3]) and not re.search("起局|起卦|起课|另算", content)):
+        add_reading(db.get_reading(previous[2]))
+    if wants_record and not numbered and not re.search("有哪些记录|记录列表|列出记录|记录目录", content):
         if focus_profile:
             pool = [r for r in readings if _belongs_to_profile(r, focus_profile.get("id"))]
             if tech_hint:
@@ -181,61 +152,46 @@ def _collect_chat_resources(profile: dict[str, Any] | None, technique: str, cont
             pool = readings
             if tech_hint:
                 pool = [r for r in pool if r.get("technique") == tech_hint]
-        for r in pool[:2]:
+        for r in pool[:1]:
             add_reading(r)
-
-    book = next((b for b in books if b in content), None)
-    terms: list[str] = []
-    for term in CHAT_DOMAIN_TERMS:
-        if term in content and term not in terms:
-            terms.append(term)
-    for m in re.finditer(r"[《「“\"]([^》」”\"]{1,16})[》」”\"]", content):
-        term = sanitize_text(m.group(1)).strip()
-        if term and term not in terms and term not in books:
-            terms.append(term)
-    for m in re.finditer(r"[正一二三四五六七八九十]{1,2}月[甲乙丙丁戊己庚辛壬癸][木火土金水]?", content):
-        if m.group(0) not in terms:
-            terms.append(m.group(0))
-    for m in re.finditer(r"[甲乙丙丁戊己庚辛壬癸][木火土金水]", content):
-        if m.group(0) not in terms:
-            terms.append(m.group(0))
-
-    explicit_library = any(k in content for k in (
-        "典籍", "古籍", "原文", "书中", "查书", "穷通宝鉴", "滴天髓", "三命通会", "千里命稿", "皇极经世", "六壬大全",
-        "奇门遁甲统宗", "遁甲演义", "烟波钓叟歌",
-    ))
-    # 调候可能跨多个原题，直接引用本次选段，避免按首个标题引入他月断语。
-    use_chart = focus_bazi and any(k in content for k in ("调候", "用神", "喜用", "穷通宝鉴"))
-    if explicit_library and not terms and not use_chart:
-        terms = ["用神", "五行"]
-
-    hits: list[dict[str, Any]] = []
-    if use_chart and not any(title in content for title in books if title != "穷通宝鉴"):
-        hits.extend({"book": "穷通宝鉴", "title": item["title"], "line": item["line"], "snippet": item["text"]}
-                    for item in focus_bazi["tiaohou"]["passages"])
-        # 已按月令列出正句和特例，不用通用关键词再混入其他命例。
-        if not explicit_library:
-            terms = []
-    seen_hits: set[int] = set()
-    for term in terms[:6]:
-        if len(hits) >= 5:
-            break
-        for hit in library.search(term, book=book, limit=3):
-            if hit["id"] in seen_hits:
-                continue
-            seen_hits.add(hit["id"])
-            hits.append({
-                "book": hit.get("book", ""),
-                "title": hit["title"],
-                "line": hit["line"],
-                "snippet": hit["snippet"],
+    if numbered and not focus_readings:
+        focus_profile = None
+    if focus_readings:
+        rid = focus_readings[0]["profile_id"]
+        focus_profile = db.get_profile(rid) if rid and len(focus_readings) == 1 else None
+        tech_hint = focus_readings[0]["technique"]
+    selected = tech_hint or (previous[3] if previous and not explicit else technique)
+    focus_bazi = None
+    focus_bazi_context = ""
+    if focus_profile and not focus_readings and selected == "bazi":
+        try:
+            focus_bazi = bazi.calculate({
+                "name": focus_profile["name"],
+                "gender": focus_profile["gender"],
+                "birth_datetime": focus_profile["birth_datetime"],
+                "calendar": "公历",
+                "city": focus_profile.get("city", ""),
             })
-            if len(hits) >= 5:
-                break
+            focus_bazi_context = engine.result_context(focus_bazi)
+        except Exception:
+            focus_bazi = None
+            focus_bazi_context = ""
 
+    named = [b for b in books if b in content]
+    use_chart = (focus_bazi and not library.LINE.search(content)
+                 and not any(c in content for c in '“「"‘')
+                 and not re.search(r"月[甲乙丙丁戊己庚辛壬癸]", content)
+                 and (not named or named == ["穷通宝鉴"])
+                 and any(k in content for k in ("调候", "用神", "喜用", "穷通宝鉴")))
+    if use_chart:
+        hits = library.monthly_hits(focus_bazi["tiaohou"])
+    else:
+        hits = library.research(content, selected)
     return {
         "profiles": profiles,
         "readings": readings,
+        "technique": selected,
+        "chart": focus_bazi,
         "books": books,
         "focus_profile": focus_profile,
         "focus_bazi_context": focus_bazi_context,
@@ -525,6 +481,8 @@ async def reading_ai(reading_id: int):
         "pet" if item["result"].get("pet") else item["technique"],
         profile, engine.result_context(item["result"]), settings.get("assistant_name", "玄枢")
     )
+    settings, system_prompt = await run_in_threadpool(
+        study.prepare, settings, system_prompt, item["technique"], "", item["result"])
     user_prompt = prompts.build_reading_prompt(item["technique"], item["result"])
     messages = [
         {"role": "system", "content": system_prompt},
@@ -533,18 +491,17 @@ async def reading_ai(reading_id: int):
 
     async def gen() -> AsyncIterator[str]:
         full = ""
-        san = StreamSanitizer()
         try:
             if item["result"].get("pet"):
                 full = await pet_reply.render(settings, messages, item["result"])
                 yield _sse("delta", {"content": full})
             else:
-                async for raw in ai_client.chat_stream(settings, messages):
-                    clean = san.feed(raw)
-                    if clean:
-                        full += clean
-                        yield _sse("delta", {"content": clean})
-            final = sanitize_text(full)
+                async for clean in grounded_stream(settings, messages):
+                    full += clean
+                    yield _sse("delta", {"content": clean})
+            final = full.strip()
+            if not final:
+                raise ai_client.AIError("接口未返回有效内容，请检查模型配置")
             db.update_reading_ai(reading_id, final)
             yield _sse("done", {"content": final})
         except ai_client.AIError as exc:
@@ -626,30 +583,53 @@ async def chat_send(session_id: int, request: Request):
 
     # 为对话补充结构化命盘上下文，并按需读取档案、记录与典籍
     pet, history = pet_chat.select(session_id, history, technique)
-    profile = _fresh_profile(db.get_profile(session["profile_id"])) if not pet and session.get("profile_id") else None
-    resources = {} if pet else _collect_chat_resources(profile, technique, content)
-    focus_profile = resources.get("focus_profile") or profile
+    profile = db.get_profile(session["profile_id"]) if not pet and session.get("profile_id") else None
+    res = None
+    resources = {}
+    if not pet:
+        subjects = db.chat_subjects(session_id)
+        previous_id = next((m["id"] for m in reversed(history[:-1]) if m["role"] == "user"), None)
+        previous = subjects.get(previous_id)
+        if previous and previous[0] != session.get("profile_id"):
+            previous = None
+        resources = await run_in_threadpool(_collect_chat_resources, profile, technique, content, previous)
+        profile = resources.get("focus_profile")
+        technique = resources["technique"]
+        chosen = resources["focus_readings"]
+        subject = (session.get("profile_id"), profile.get("id") if profile else None,
+                   chosen[0]["id"] if len(chosen) == 1 else None, technique)
+        db.link_chat_subject(user_msg["id"], subject)
+        start = user_msg["id"]
+        for msg in reversed(history[:-1]):
+            if msg["role"] == "user":
+                if subjects.get(msg["id"]) != subject:
+                    break
+                start = msg["id"]
+        history = [m for m in history if m["id"] >= start]
+    analysis_question = content
+    if not pet and not resources["focus_readings"] and re.search(r"那年|该年|这一年|那一年|这年|接着看", content):
+        for message in reversed(history[:-1]):
+            if message["role"] == "user" and (year := requested_year(message["content"])):
+                if not requested_year(content):
+                    analysis_question = f"{year}年 " + content
+                break
+    focus_profile = profile
     context_text = ""
     if pet:
         technique = "pet"
         if pet.item:
             context_text = f"推演记录{pet.item['seq']}，" + engine.result_context(pet.item["result"])
+    elif resources["focus_readings"]:
+        if len(resources["focus_readings"]) == 1:
+            res = resources["focus_readings"][0]["result"]
     elif technique == "bazi" and profile:
-        try:
-            res = bazi.calculate({
-                "name": profile["name"],
-                "gender": profile["gender"],
-                "birth_datetime": profile["birth_datetime"],
-                "calendar": "公历",
-                "city": profile.get("city", ""),
-            })
-            context_text = engine.result_context(res)
-        except Exception:
-            context_text = ""
+        res = resources["chart"]
+        context_text = resources["focus_bazi_context"]
     elif technique == "ziwei":
         if profile:
             try:
                 res = ziwei.calculate({
+                    "year": requested_year(analysis_question),
                     "name": profile["name"],
                     "gender": profile["gender"],
                     "birth_datetime": profile["birth_datetime"],
@@ -710,13 +690,26 @@ async def chat_send(session_id: int, request: Request):
             context_text = "用户正在以大六壬问事。如用户给出起课时间与所问事项，可按月将加时布天地盘、立四课取三传并参本命行年论断。"
     elif technique in ("meihua", "liuyao"):
         context_text = "用户正在以" + engine.TECHNIQUE_LABELS.get(technique, technique) + "方式问事。如用户给出数字或具体问题，可结合卦理进行推演并说明方法。"
-    resource_text = engine.build_resource_context(resources)
+    # 本地目录用于解析对象，模型仅接收本次授权取用的资料。
+    scoped = {k: resources[k] for k in ("books", "focus_readings", "library_hits") if k in resources}
+    if not pet and re.search(r"有哪些档案|有哪些人|档案列表|列出档案", content):
+        scoped["profiles"] = [{"seq": p.get("seq"), "id": p["id"], "name": p["name"]}
+                              for p in resources["profiles"]]
+    if not pet and re.search(r"记录目录|记录列表|有哪些记录|列出记录", content):
+        scoped["readings"] = [{k: r.get(k) for k in ("seq", "id", "title", "technique", "created_at")}
+                              for r in resources["readings"]]
+    resource_text = await run_in_threadpool(engine.build_resource_context, scoped)
 
     system_prompt = prompts.build_system_prompt(
         technique, profile, context_text, settings.get("assistant_name", "玄枢"), resource_text
     )
     configured = ai_client.is_configured(settings) and not (pet and pet.question)
 
+    if configured:
+        target = pet.item["result"] if pet and pet.item else res
+        settings, system_prompt = await run_in_threadpool(
+            study.prepare, settings, system_prompt, target["technique"] if target else technique,
+            analysis_question, target, resources.get("library_hits"))
     messages = [{"role": "system", "content": system_prompt}]
     for m in history[-14:]:
         if m["role"] in ("user", "assistant"):
@@ -729,13 +722,10 @@ async def chat_send(session_id: int, request: Request):
                 full = await pet_reply.render(settings, messages, pet.item["result"], content, first=len(history) == 1)
                 yield _sse("delta", {"content": full})
             elif configured:
-                san = StreamSanitizer()
-                async for raw in ai_client.chat_stream(settings, messages):
-                    clean = san.feed(raw)
-                    if clean:
-                        full += clean
-                        yield _sse("delta", {"content": clean})
-                full = sanitize_text(full)
+                async for clean in grounded_stream(settings, messages):
+                    full += clean
+                    yield _sse("delta", {"content": clean})
+                full = full.strip()
                 if not full:
                     raise ai_client.AIError("接口未返回有效内容，请检查模型配置")
             elif pet:
@@ -833,6 +823,18 @@ def library_search(q: str = Query("", max_length=60), book: str | None = None, l
         return {"items": [], "query": q}
     results = library.search(q.strip(), book=book, limit=max(1, min(limit, 60)))
     return {"items": results, "query": q}
+
+
+@app.get("/api/library/context")
+def library_context(book: str, line: int = Query(ge=1, le=10**7),
+                    radius: int = Query(4, ge=0, le=20)) -> dict[str, Any]:
+    try:
+        part = library.corpus.passage(book, max(1, line - radius), line + radius)
+        if part["lines"][-1]["line"] < line:
+            raise ValueError("行号超出底本范围")
+        return part
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 # 静态前端挂载在最后，确保 API 路由优先
